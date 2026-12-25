@@ -46,5 +46,9 @@
     "typescript-eslint": "^8.43.0",
     "vite": "^7.1.6",
     "vitest": "^3.2.4"
+  },
+  "allowScripts": {
+    "@tailwindcss/oxide@4.1.13": true,
+    "esbuild@0.25.10": true
   }
 }
