@@ -23,6 +23,9 @@ export default defineConfig({
           if (/node_modules\/(react|react-dom|scheduler|react-is)\//.test(id)) {
             return "react-vendor";
           }
+          if (/node_modules\/(recharts|victory-vendor|d3-|internmap|decimal\.js-light|react-smooth|recharts-scale|es-toolkit)\//.test(id)) {
+            return "charts-vendor";
+          }
           return "vendor";
         },
       },
