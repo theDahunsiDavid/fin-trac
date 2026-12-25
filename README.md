@@ -20,7 +20,7 @@ A privacy-friendly, local-first personal finance tracker web app built with AI-a
 ## Quick Start
 
 ### Prerequisites
-- Node.js (v18 or higher)
+- Node.js (v20 or higher)
 - npm
 
 ### Setup & Installation
@@ -300,7 +300,7 @@ UI Components → Custom Hooks → Repository Layer → Dexie.js → IndexedDB
 
 ### System Requirements
 - **Operating System**: Linux (development tested on Arch Linux)
-- **Node.js**: Version 18 or higher
+- **Node.js**: Version 20 or higher
 - **Package Manager**: npm (included with Node.js)
 - **Browser**: Modern browser with IndexedDB support
 
