@@ -5,6 +5,7 @@ import {
 } from "./legacyCategories";
 import { DEFAULT_CATEGORIES } from "./schema";
 import { CategoryRepository } from "../repos/CategoryRepository";
+import { RepositoryFactory } from "../repos/RepositoryFactory";
 import { db } from "./db";
 
 afterEach(async () => {
@@ -74,5 +75,48 @@ describe("legacyCategories", () => {
     // getDefaults must not seed or write to storage.
     expect(await db.categories.count()).toBe(0);
     expect(await repo.count()).toBe(0);
+  });
+
+  it("CategoryRepository.initializeDefaults persists canonical stable IDs", async () => {
+    const repo = new CategoryRepository();
+    const created = await repo.initializeDefaults();
+
+    const canonicalIds = LEGACY_CATEGORIES.map(({ id }) => id);
+    expect(created.map(({ id }) => id)).toEqual(canonicalIds);
+
+    const stored = await db.categories.toArray();
+    expect(stored).toHaveLength(LEGACY_CATEGORIES.length);
+    expect(stored.map(({ id }) => id).sort()).toEqual([...canonicalIds].sort());
+    expect(stored.map(({ id }) => id)).toContain("category_food");
+    expect(stored.map(({ id }) => id)).toContain("category_other");
+
+    const byId = new Map(stored.map((category) => [category.id, category]));
+    for (const canonical of LEGACY_CATEGORIES) {
+      expect(byId.get(canonical.id)).toMatchObject({
+        name: canonical.name,
+        color: canonical.color,
+      });
+    }
+  });
+
+  it("CategoryRepository.initializeDefaults does not overwrite existing categories", async () => {
+    const repo = new CategoryRepository();
+    await repo.create({ name: "Custom", color: "blue-400" });
+    const existingBefore = await db.categories.toArray();
+
+    const created = await repo.initializeDefaults();
+
+    expect(created).toEqual([]);
+    expect(await db.categories.toArray()).toEqual(existingBefore);
+  });
+
+  it("does not seed categories on startup paths", async () => {
+    const repo = RepositoryFactory.getCategoryRepository();
+    expect(repo).toBeInstanceOf(CategoryRepository);
+
+    new CategoryRepository();
+    await repo.getDefaults();
+
+    expect(await db.categories.count()).toBe(0);
   });
 });

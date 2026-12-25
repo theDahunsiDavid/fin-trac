@@ -241,7 +241,7 @@ describe('FinTrac Test Setup Integration', () => {
       const testMetadata = {
         category: 'integration',
         importance: 'high',
-        dependencies: ['database', 'network']
+        dependencies: ['database']
       };
 
       expect(testMetadata.category).toBe('integration');
@@ -298,7 +298,6 @@ describe('FinTrac Test Setup Integration', () => {
         asyncSupport: true,
         reactTesting: true,
         indexedDbSupport: true,
-        networkMocking: true,
         timerMocking: true,
         coverageTracking: true
       };

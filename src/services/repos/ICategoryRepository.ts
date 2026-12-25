@@ -285,7 +285,7 @@ export interface ICategoryRepository {
    * Performance characteristics:
    * - Optimized boolean check without full record retrieval
    * - Constant time complexity O(1) using name indexing
-   * - Minimal network and memory overhead for validation
+   * - Minimal memory overhead for validation
    * - Suitable for real-time form validation and user feedback
    * - Efficient for batch validation during data import operations
    *

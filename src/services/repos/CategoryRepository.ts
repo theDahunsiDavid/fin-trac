@@ -348,7 +348,7 @@ export class CategoryRepository implements ICategoryRepository {
    * - Checks existing category count to prevent overwriting user customizations
    * - Creates default categories only if database is completely empty
    * - Uses idempotent design for safe repeated calls during app initialization
-   * - Leverages bulk creation for efficient default category setup
+   * - Persists the canonical default records with their stable IDs intact
    * - Returns empty array if categories already exist (no-op)
    *
    * Safety considerations:
@@ -367,11 +367,8 @@ export class CategoryRepository implements ICategoryRepository {
     }
 
     const defaultCategories = await this.getDefaults();
-    const categoriesToCreate = defaultCategories.map(
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      ({ id, createdAt, updatedAt, ...rest }) => rest,
-    );
-    return await this.bulkCreate(categoriesToCreate);
+    await db.categories.bulkAdd(defaultCategories);
+    return defaultCategories;
   }
 
   /**

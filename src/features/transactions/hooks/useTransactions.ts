@@ -14,7 +14,7 @@ import { getTransactionRepository } from "../../../services/repos/RepositoryFact
  * - Provides reactive state management for financial transaction data
  * - Abstracts complex repository operations behind simple React patterns
  * - Ensures UI consistency through centralized transaction state management
- * - Handles network connectivity and offline scenarios gracefully
+ * - Tracks browser online/offline status for offline handling
  * - Optimizes performance through memoization and careful re-render control
  *
  * React patterns implemented:
@@ -48,14 +48,14 @@ export const useTransactions = () => {
   // Error state for user feedback and debugging
   const [error, setError] = useState<string | null>(null);
 
-  // Network connectivity state for offline handling
+  // Browser online/offline state for offline handling
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
 
   // Get repository instance through factory pattern
   const repo = getTransactionRepository();
 
   /**
-   * Network connectivity monitoring for offline-first architecture
+   * Browser online/offline monitoring for offline-first architecture
    *
    * Tracks browser online/offline status to provide accurate connectivity
    * feedback to users and enable appropriate offline behavior in the UI.
@@ -201,7 +201,7 @@ export const useTransactions = () => {
    * Why optimistic updates are used:
    * - Immediate UI feedback improves perceived performance
    * - Reduces user wait time for common edit operations
-   * - Maintains responsive interface during network delays
+   * - Maintains responsive interface during storage operations
    * - Provides graceful fallback if operations fail
    *
    * @param id Transaction ID to update
@@ -248,7 +248,7 @@ export const useTransactions = () => {
    * Why immediate UI updates are critical:
    * - Users expect immediate feedback for destructive operations
    * - Prevents accidental double-deletion attempts
-   * - Maintains UI consistency during network operations
+   * - Maintains UI consistency during storage operations
    * - Enables quick undo workflows if needed in future
    *
    * @param id Transaction ID to delete
@@ -391,7 +391,7 @@ export const useTransactions = () => {
   );
 
   /**
-   * Refreshes transactions from the database for manual data synchronization
+   * Refreshes transactions from the database
    *
    * Provides manual refresh capability for users who want to ensure they
    * have the latest data, especially useful during debugging or after
@@ -400,8 +400,8 @@ export const useTransactions = () => {
    * Why manual refresh is important:
    * - Users may want to force refresh after configuration changes
    * - Debugging workflows benefit from manual data refresh capability
-   * - Network issues may require manual refresh to retry failed operations
-   * - Power users appreciate control over data synchronization timing
+   * - Manual refresh allows retrying failed reads
+   * - Power users appreciate control over data refresh timing
    */
   const refreshTransactions = useCallback(async () => {
     setLoading(true);

@@ -1,6 +1,6 @@
 # FinTrac - Personal Finance Tracker
 
-A privacy-friendly, local-first personal finance tracker Progressive Web App (PWA) built with AI-assisted development practices.
+A privacy-friendly, local-first personal finance tracker web app built with AI-assisted development practices.
 
 ## Table of Contents
 
@@ -43,7 +43,7 @@ A privacy-friendly, local-first personal finance tracker Progressive Web App (PW
    npm run dev
    ```
 
-   **For mobile device access (recommended for PWA testing):**
+   **For mobile device access:**
    ```bash
    npm run dev -- --host
    ```
@@ -69,14 +69,10 @@ A privacy-friendly, local-first personal finance tracker Progressive Web App (PW
       ```
    3. **Open on mobile browser:**
       Navigate to `http://YOUR_IP_ADDRESS:5173` (e.g., `http://192.168.1.100:5173`)
-   4. **Install as PWA** (optional):
-      - Chrome/Safari: Look for "Add to Home Screen" or "Install App" prompt
-      - Test offline functionality and mobile responsiveness
 
    **Troubleshooting Mobile Access:**
    - **Firewall**: Ensure port 5173 is open on your development machine
    - **Network**: Both devices must be on the same local network
-   - **HTTPS**: Some PWA features require HTTPS (use ngrok for testing if needed)
 
 ### Available Scripts
 
@@ -100,19 +96,19 @@ Now that you have FinTrac running, here's how to use the application:
 
 2. No account, server, or environment configuration is required — FinTrac runs fully locally in your browser using IndexedDB.
 
-3. Optionally install it as a PWA via your browser's "Add to Home Screen" / "Install App" option.
-
 ### Adding Your First Transaction
 
 1. **Add a transaction** by clicking either:
-   - **"Inflow"** button (top right) - for income/money coming in
-   - **"Spend"** button (top right) - for expenses/money going out
+   - **"We're Rich!"** button (top right) - for income/money coming in
+   - **"Poverty"** button (top right) - for expenses/money going out
 
 2. **Fill out the transaction form**:
    - **Description**: What the transaction was for (e.g., "Grocery shopping", "Salary")
    - **Amount**: How much money (e.g., 50.00)
-   - **Category**: Select from predefined categories or create a custom one
-   - **Date**: Defaults to today, but you can change it
+   - **Type**: Credit or debit (pre-selected by the button you clicked)
+   - **Category**: Select from the predefined categories
+
+   Date and currency are set automatically; the form does not currently support editing the date or creating custom categories.
 
 3. **Save the transaction** - click "Add Transaction"
 
@@ -136,7 +132,7 @@ On startup, FinTrac asks the browser for persistent storage (`navigator.storage.
 
 - **Full offline capability**: The app works completely without an internet connection
 - **Data persistence**: All your data is stored locally and survives browser restarts
-- **PWA installation**: Install the app on your device using "Add to Home Screen" for a native app experience
+- **Not a PWA yet**: no web app manifest or service worker is included, so browser "Install App" prompts are not available
 
 ### Troubleshooting Common Issues
 
@@ -151,7 +147,7 @@ On startup, FinTrac asks the browser for persistent storage (`navigator.storage.
 ### Core Features (Completed)
 - **Transaction Management**
   - [x] Add income/expense transactions manually
-  - [x] Transaction fields: date, description, amount, currency, type (credit/debit), category, tags
+  - [x] Transaction fields: description, amount, type, category (date, currency, ID, and timestamps generated automatically)
   - [x] Form validation and error handling
   - [ ] Edit and delete existing transactions
 
@@ -289,7 +285,7 @@ UI Components → Custom Hooks → Repository Layer → Dexie.js → IndexedDB
 
 ### System Boundaries
 - **Frontend-only architecture** - No backend server or environment variables required
-- **Progressive Web App** - Installable, offline-capable
+- **Offline-capable web app** - runs without a network; PWA install is not yet supported
 - **Local-first storage** - IndexedDB via Dexie
 - **Manual data portability** - Legacy backup export and fresh empty-database restore
 
@@ -453,7 +449,7 @@ FinTrac is a capstone project for the AI for Developers II program that demonstr
 **Key User Flows:**
 1. **Quick Transaction Entry**: Add expense/income in under 30 seconds
 2. **Visual Insights**: View spending patterns through interactive charts
-3. **Data Management**: Edit, delete, and categorize transactions
+3. **Data Management**: Add transactions, and export or restore backups
 4. **Backup & Restore**: Export a JSON backup and restore it into a fresh browser profile
 
 <br>
@@ -462,7 +458,7 @@ FinTrac is a capstone project for the AI for Developers II program that demonstr
 
 ### Completed Deliverables
 1. **Production-Ready Application**
-   - Fully functional finance tracker PWA
+   - Fully functional finance tracker web app
    - Responsive design for all screen sizes
    - Offline-capable with local data persistence
    - Manual legacy backup export and empty-database restore
