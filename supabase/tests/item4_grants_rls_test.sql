@@ -54,7 +54,7 @@ language sql immutable as $$
       'name', 'PBKDF2',
       'hash', 'SHA-256',
       'iterations', 1000,
-      'salt', repeat('B', 22)
+      'salt', repeat('A', 22)
     ),
     'nonce', repeat('A', 16),
     'ciphertext', 'AAAA',
@@ -80,7 +80,7 @@ language sql immutable as $$
     'wrapVersion', 1,
     'algorithmId', 'ECDH-P256+HKDF-SHA256+AES-256-GCM',
     'ephemeralPublicKey', repeat('A', 87),
-    'salt', repeat('B', 22),
+    'salt', repeat('A', 22),
     'nonce', repeat('A', 16),
     'ciphertext', 'AAAA',
     'authTag', repeat('A', 22)

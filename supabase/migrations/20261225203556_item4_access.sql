@@ -27,6 +27,21 @@ as $$
   select p_value is not null and char_length(p_value) between 1 and 128;
 $$;
 
+-- Unpadded base64url canonicality: the final character may only carry zero pad bits.
+create or replace function private.has_canonical_pad_bits(p_value text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select case char_length(p_value) % 4
+    when 0 then true
+    when 2 then right(p_value, 1) in ('A', 'Q', 'g', 'w')
+    when 3 then right(p_value, 1) in ('A', 'E', 'I', 'M', 'Q', 'U', 'Y', 'c', 'g', 'k', 'o', 's', 'w', '0', '4', '8')
+    else false
+  end;
+$$;
+
 create or replace function private.is_strict_base64url(p_value text, p_min_bytes int, p_max_bytes int)
 returns boolean
 language sql
@@ -36,6 +51,7 @@ as $$
   select p_value is not null
     and p_value ~ '^[A-Za-z0-9_-]+$'
     and (char_length(p_value) % 4) <> 1
+    and private.has_canonical_pad_bits(p_value)
     and ((char_length(p_value) * 3) / 4) between p_min_bytes and p_max_bytes;
 $$;
 
@@ -47,7 +63,8 @@ set search_path = ''
 as $$
   select p_value is not null
     and char_length(p_value) = p_chars
-    and p_value ~ '^[A-Za-z0-9_-]+$';
+    and p_value ~ '^[A-Za-z0-9_-]+$'
+    and private.has_canonical_pad_bits(p_value);
 $$;
 
 create or replace function private.jsonb_exact_keys(p_value jsonb, p_keys text[])
@@ -270,6 +287,7 @@ as $$
 $$;
 
 revoke all on function private.is_valid_id(text) from public, anon, authenticated;
+revoke all on function private.has_canonical_pad_bits(text) from public, anon, authenticated;
 revoke all on function private.is_strict_base64url(text, int, int) from public, anon, authenticated;
 revoke all on function private.is_b64url_exact(text, int) from public, anon, authenticated;
 revoke all on function private.jsonb_exact_keys(jsonb, text[]) from public, anon, authenticated;
@@ -483,8 +501,10 @@ begin
 end;
 $$;
 
-create or replace function public.revoke_device(p_device_id text)
-returns jsonb
+create or replace function public.revoke_device(
+  p_acting_device_id text,
+  p_device_id text
+) returns jsonb
 language plpgsql
 security definer
 set search_path = ''
@@ -496,6 +516,11 @@ declare
 begin
   if v_user is null then
     raise exception 'unauthenticated' using errcode = '28000';
+  end if;
+  -- The acting device must be active inside this transaction (closes the
+  -- header-check race); revoking the acting/current/last device is allowed.
+  if not private.is_valid_id(p_acting_device_id) or not private.is_active_device(p_acting_device_id) then
+    raise exception 'inactive_device' using errcode = '42501';
   end if;
   if not private.is_valid_id(p_device_id) then
     raise exception 'invalid_device' using errcode = '22023';
@@ -896,7 +921,9 @@ begin
   if not private.is_valid_id(p_scope_id) then
     raise exception 'invalid_scope_id' using errcode = '22023';
   end if;
-  if p_limit is null or p_limit < 1 or p_limit > 100 then
+  -- 101 is allowed internally so the API (public cap 100) can fetch limit+1
+  -- to compute hasMore; the API enforces the public 1..100 range.
+  if p_limit is null or p_limit < 1 or p_limit > 101 then
     raise exception 'invalid_limit' using errcode = '22023';
   end if;
   if p_after_cursor is null then
@@ -954,7 +981,7 @@ $$;
 
 revoke all on function public.bootstrap_identity(text, int, jsonb, jsonb, text) from public, anon;
 revoke all on function public.register_device(text) from public, anon;
-revoke all on function public.revoke_device(text) from public, anon;
+revoke all on function public.revoke_device(text, text) from public, anon;
 revoke all on function public.rewrap_identity_password(bigint, jsonb, text) from public, anon;
 revoke all on function public.bootstrap_workspace(text, text, jsonb, jsonb, text) from public, anon;
 revoke all on function public.append_encrypted_record(int, int, text, text, text, text, text, int, text, text, text, text, int, text) from public, anon;
@@ -962,7 +989,7 @@ revoke all on function public.list_encrypted_records(text, text, text, int) from
 
 grant execute on function public.bootstrap_identity(text, int, jsonb, jsonb, text) to authenticated;
 grant execute on function public.register_device(text) to authenticated;
-grant execute on function public.revoke_device(text) to authenticated;
+grant execute on function public.revoke_device(text, text) to authenticated;
 grant execute on function public.rewrap_identity_password(bigint, jsonb, text) to authenticated;
 grant execute on function public.bootstrap_workspace(text, text, jsonb, jsonb, text) to authenticated;
 grant execute on function public.append_encrypted_record(int, int, text, text, text, text, text, int, text, text, text, text, int, text) to authenticated;

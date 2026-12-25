@@ -46,7 +46,7 @@ language sql immutable as $$
       'name', 'PBKDF2',
       'hash', 'SHA-256',
       'iterations', 1000,
-      'salt', repeat('B', 22)
+      'salt', repeat('A', 22)
     ),
     'nonce', repeat('A', 16),
     'ciphertext', 'AAAA',
@@ -72,7 +72,7 @@ language sql immutable as $$
     'wrapVersion', 1,
     'algorithmId', 'ECDH-P256+HKDF-SHA256+AES-256-GCM',
     'ephemeralPublicKey', repeat('A', 87),
-    'salt', repeat('B', 22),
+    'salt', repeat('A', 22),
     'nonce', repeat('A', 16),
     'ciphertext', 'AAAA',
     'authTag', repeat('A', 22)
@@ -128,7 +128,7 @@ select throws_ok(
   '28000', null, 'bootstrap_identity requires auth.uid()'
 );
 select throws_ok($q$select public.register_device('dev-x')$q$, '28000', null, 'register_device requires auth.uid()');
-select throws_ok($q$select public.revoke_device('dev-x')$q$, '28000', null, 'revoke_device requires auth.uid()');
+select throws_ok($q$select public.revoke_device('dev-x', 'dev-x')$q$, '28000', null, 'revoke_device requires auth.uid()');
 select throws_ok($q$select public.rewrap_identity_password(1, tests.password_wrap(), 'dev-a')$q$, '28000', null, 'rewrap requires auth.uid()');
 select throws_ok(
   $q$select public.bootstrap_workspace('ws-x', null, tests.key_bundle('key-ws-x'), null, 'dev-a')$q$,
@@ -203,6 +203,18 @@ select throws_ok(
   '22023', null, 'password wrap ciphertext must be strict base64url'
 );
 select throws_ok(
+  $q$select public.bootstrap_identity(tests.identity_public_key(), 1, jsonb_set(tests.password_wrap(), '{kdf,salt}', to_jsonb(repeat('B', 22))), tests.recovery_wrap(), 'dev-x')$q$,
+  '22023', null, 'password wrap salt rejects non-canonical base64url pad bits'
+);
+select throws_ok(
+  $q$select public.bootstrap_identity(tests.identity_public_key(), 1, jsonb_set(tests.password_wrap(), '{authTag}', to_jsonb(repeat('B', 22))), tests.recovery_wrap(), 'dev-x')$q$,
+  '22023', null, 'password wrap auth tag rejects non-canonical base64url pad bits'
+);
+select throws_ok(
+  $q$select public.bootstrap_identity(repeat('A', 86) || 'B', 1, tests.password_wrap(), tests.recovery_wrap(), 'dev-x')$q$,
+  '22023', null, 'identity public key rejects non-canonical base64url pad bits'
+);
+select throws_ok(
   $q$select public.bootstrap_identity(tests.identity_public_key(), 1, tests.password_wrap(), tests.recovery_wrap() - 'authTag', 'dev-x')$q$,
   '22023', null, 'recovery wrap requires authTag'
 );
@@ -273,24 +285,28 @@ select throws_ok(
   '22023', null,
   'register_device bounds device id length'
 );
-select throws_ok($q$select public.revoke_device('')$q$, '22023', null, 'revoke_device rejects empty device id');
-select throws_ok($q$select public.revoke_device('nope')$q$, 'P0002', null, 'revoke_device returns not found for unknown device');
+select throws_ok($q$select public.revoke_device('', 'dev-b2')$q$, '42501', null, 'revoke_device rejects empty acting device id');
+select throws_ok($q$select public.revoke_device('nope', 'dev-b2')$q$, '42501', null, 'revoke_device rejects unknown acting device id');
+select throws_ok($q$select public.revoke_device('dev-b', '')$q$, '22023', null, 'revoke_device rejects empty target device id');
+select throws_ok($q$select public.revoke_device('dev-b', 'nope')$q$, 'P0002', null, 'revoke_device returns not found for unknown target device');
 
--- A cannot register B's existing device id or revoke it
+-- A cannot register B's existing device id or revoke it; B cannot use A's acting device
 reset role;
 select tests.act_as('11111111-1111-1111-1111-111111111111');
 select throws_ok($q$select public.register_device('dev-b3')$q$, '23505', null, 'another user cannot reuse an existing device id');
-select throws_ok($q$select public.revoke_device('dev-b3')$q$, 'P0002', null, 'another user cannot revoke a device they do not own');
+select throws_ok($q$select public.revoke_device('dev-a', 'dev-b3')$q$, 'P0002', null, 'another user cannot revoke a device they do not own');
 
 reset role;
 select tests.act_as('22222222-2222-2222-2222-222222222222');
-select lives_ok($q$select public.revoke_device('dev-b2')$q$, 'owner can revoke own device');
+select throws_ok($q$select public.revoke_device('dev-a', 'dev-b2')$q$, '42501', null, 'revoke_device rejects another user acting device');
+select lives_ok($q$select public.revoke_device('dev-b', 'dev-b2')$q$, 'owner can revoke own device with active acting device');
 select is((select revoked_at is not null from public.devices where device_id = 'dev-b2'), true, 'revoked device has revoked_at set');
 select is(
-  (select (public.revoke_device('dev-b2')->>'revokedAt')::timestamptz),
+  (select (public.revoke_device('dev-b', 'dev-b2')->>'revokedAt')::timestamptz),
   (select revoked_at from public.devices where device_id = 'dev-b2'),
   're-revoking keeps the original revoked_at'
 );
+select throws_ok($q$select public.revoke_device('dev-b2', 'dev-b3')$q$, '42501', null, 'revoked acting device cannot revoke another device');
 select throws_ok($q$select public.register_device('dev-b2')$q$, '23505', null, 'revoked device id cannot be re-registered');
 select throws_ok(
   $q$select * from public.append_encrypted_record(1, 1, 'workspace', 'rec-b-revoked-dev', 'workspace', 'ws-b', 'AES-256-GCM', 1, tests.nonce(), tests.ciphertext(), tests.auth_tag(), 'mut-b-revoked-dev', 1, 'dev-b2')$q$,
@@ -308,9 +324,14 @@ select throws_ok(
   'revoked device cannot bootstrap workspace'
 );
 
--- Revoking all remaining devices is allowed; registration still works via JWT
-select public.revoke_device('dev-b');
-select public.revoke_device('dev-b3');
+-- Revoking the current/last acting device is allowed; registration still works via JWT
+select lives_ok($q$select public.revoke_device('dev-b', 'dev-b')$q$, 'acting device may revoke itself (current/last device)');
+select lives_ok($q$select public.revoke_device('dev-b3', 'dev-b3')$q$, 'remaining last acting device may revoke itself');
+select is(
+  (select count(*)::int from public.devices where user_id = '22222222-2222-2222-2222-222222222222' and revoked_at is null),
+  0,
+  'no active devices remain after revoking current/last devices'
+);
 select public.register_device('dev-b-last');
 select is(
   (select count(*)::int from public.devices where user_id = '22222222-2222-2222-2222-222222222222' and revoked_at is null),
@@ -515,6 +536,16 @@ select throws_ok(
   $q$select public.bootstrap_workspace('ws-x', null, jsonb_set(tests.key_bundle('key-ws-x'), '{wrap,ciphertext}', '"AA+A"'::jsonb), null, 'dev-a')$q$,
   '22023', null,
   'bootstrap_workspace validates wrap ciphertext base64url'
+);
+select throws_ok(
+  $q$select public.bootstrap_workspace('ws-x', null, jsonb_set(tests.key_bundle('key-ws-x'), '{wrap,salt}', to_jsonb(repeat('B', 22))), null, 'dev-a')$q$,
+  '22023', null,
+  'bootstrap_workspace rejects non-canonical wrap salt pad bits'
+);
+select throws_ok(
+  $q$select public.bootstrap_workspace('ws-x', null, jsonb_set(tests.key_bundle('key-ws-x'), '{wrap,ephemeralPublicKey}', to_jsonb(repeat('A', 86) || 'B')), null, 'dev-a')$q$,
+  '22023', null,
+  'bootstrap_workspace rejects non-canonical ephemeral key pad bits'
 );
 select throws_ok(
   $q$select public.bootstrap_workspace('ws-x', null, tests.key_bundle('key-ws-x') || jsonb_build_object('wrap', tests.data_key_wrap() || '{"extra":1}'::jsonb), null, 'dev-a')$q$,

@@ -46,7 +46,7 @@ language sql immutable as $$
       'name', 'PBKDF2',
       'hash', 'SHA-256',
       'iterations', 1000,
-      'salt', repeat('B', 22)
+      'salt', repeat('A', 22)
     ),
     'nonce', repeat('A', 16),
     'ciphertext', 'AAAA',
@@ -72,7 +72,7 @@ language sql immutable as $$
     'wrapVersion', 1,
     'algorithmId', 'ECDH-P256+HKDF-SHA256+AES-256-GCM',
     'ephemeralPublicKey', repeat('A', 87),
-    'salt', repeat('B', 22),
+    'salt', repeat('A', 22),
     'nonce', repeat('A', 16),
     'ciphertext', 'AAAA',
     'authTag', repeat('A', 22)
@@ -171,8 +171,16 @@ select throws_ok(
   '22023', null, 'non-base64url ciphertext rejected'
 );
 select throws_ok(
+  $q$select * from public.append_encrypted_record(1, 1, 'workspace', 'rec-x', 'workspace', 'ws-a', 'AES-256-GCM', 1, tests.nonce(), 'AAB', tests.auth_tag(), 'mut-x', 1, 'dev-a')$q$,
+  '22023', null, 'append rejects non-canonical ciphertext base64url pad bits'
+);
+select throws_ok(
   $q$select * from public.append_encrypted_record(1, 1, 'workspace', 'rec-x', 'workspace', 'ws-a', 'AES-256-GCM', 1, tests.nonce(), tests.ciphertext(), 'AAAA', 'mut-x', 1, 'dev-a')$q$,
   '22023', null, 'auth tag must be 16 bytes'
+);
+select throws_ok(
+  $q$select * from public.append_encrypted_record(1, 1, 'workspace', 'rec-x', 'workspace', 'ws-a', 'AES-256-GCM', 1, tests.nonce(), tests.ciphertext(), repeat('B', 22), 'mut-x', 1, 'dev-a')$q$,
+  '22023', null, 'append rejects non-canonical auth tag pad bits'
 );
 select throws_ok(
   $q$select * from public.append_encrypted_record(1, 1, 'workspace', 'rec-x', 'workspace', 'ws-a', 'AES-256-GCM', 1, tests.nonce(), tests.ciphertext(), tests.auth_tag(), '', 1, 'dev-a')$q$,
@@ -466,8 +474,8 @@ select throws_ok(
   '22023', null, 'list rejects limit 0'
 );
 select throws_ok(
-  $q$select * from public.list_encrypted_records('workspace', 'ws-a', null, 101)$q$,
-  '22023', null, 'list rejects limit above 100'
+  $q$select * from public.list_encrypted_records('workspace', 'ws-a', null, 102)$q$,
+  '22023', null, 'list rejects limit above 101'
 );
 select throws_ok(
   $q$select * from public.list_encrypted_records('workspace', 'ws-a', null, -1)$q$,
@@ -625,6 +633,59 @@ select is(
   (select string_agg(record_id, ',') from public.list_encrypted_records('workspace', 'ws-b', null, 50)),
   'rec-b-ws',
   'B still lists own workspace after share/membership revocation'
+);
+
+-- ---------------------------------------------------------------------------
+-- Full-page boundary for the internal limit+1 hasMore probe
+-- ---------------------------------------------------------------------------
+
+reset role;
+insert into public.workspaces (id, owner_user_id)
+values ('ws-bulk', '11111111-1111-1111-1111-111111111111');
+insert into public.workspace_memberships (workspace_id, user_id, role, status)
+values ('ws-bulk', '11111111-1111-1111-1111-111111111111', 'owner', 'active');
+insert into public.sync_cursors (scope, scope_id, workspace_id, last_cursor)
+values ('workspace', 'ws-bulk', 'ws-bulk', 101);
+insert into public.encrypted_records (
+  record_id, actor_user_id, scope, scope_id, workspace_id, account_id, key_scope,
+  mutation_id, envelope_version, schema_version, record_kind,
+  crypto_algorithm_id, crypto_key_version, crypto_nonce, crypto_ciphertext, crypto_auth_tag,
+  local_revision, server_revision, server_cursor
+)
+select
+  'rec-bulk-' || g,
+  '11111111-1111-1111-1111-111111111111',
+  'workspace', 'ws-bulk', 'ws-bulk', null, 'workspace',
+  'mut-bulk-' || g, 1, 1, 'workspace',
+  'AES-256-GCM', 1, repeat('A', 16), 'AAAA', repeat('A', 22),
+  1, 1, g
+from generate_series(1, 101) g;
+
+select tests.act_as('11111111-1111-1111-1111-111111111111');
+select is(
+  (select count(*)::int from public.list_encrypted_records('workspace', 'ws-bulk', null, 100)),
+  100,
+  'public max limit 100 returns a full 100-record page'
+);
+select is(
+  (select count(*)::int from public.list_encrypted_records('workspace', 'ws-bulk', null, 101)),
+  101,
+  'internal limit+1 probe accepts 101 and returns 101 records'
+);
+select is(
+  (select string_agg(record_id, ',' order by server_cursor)
+   from public.list_encrypted_records('workspace', 'ws-bulk', '100', 101)),
+  'rec-bulk-101',
+  'limit+1 probe after cursor 100 returns the remaining record'
+);
+select is(
+  (select count(*)::int from public.list_encrypted_records('workspace', 'ws-bulk', '1', 101)),
+  100,
+  'limit+1 probe after cursor 1 returns the remaining 100 records'
+);
+select throws_ok(
+  $q$select * from public.list_encrypted_records('workspace', 'ws-bulk', null, 102)$q$,
+  '22023', null, 'list rejects limit above 101'
 );
 
 -- ---------------------------------------------------------------------------
