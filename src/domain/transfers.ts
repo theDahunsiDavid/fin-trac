@@ -624,6 +624,7 @@ export function foldTransfers(
   });
 
   const legsByTransferId = new Map<string, LedgerEntry[]>();
+  const seenLegIds = new Set<string>();
   entries.forEach((entry, index) => {
     if (entry.kind !== "transfer") return;
     const valid = validateLedgerEntry(entry, `entries[${index}]`);
@@ -631,6 +632,17 @@ export function foldTransfers(
       issues.push(...valid.issues);
       return;
     }
+    if (seenLegIds.has(valid.value.id)) {
+      issues.push(
+        makeIssue(
+          "duplicate-entry-id",
+          `Duplicate transfer leg entry ID "${valid.value.id}".`,
+          `entries[${index}].id`,
+        ),
+      );
+      return;
+    }
+    seenLegIds.add(valid.value.id);
     const transferId = valid.value.transferId;
     if (transferId === undefined) return;
     const list = legsByTransferId.get(transferId) ?? [];
@@ -681,6 +693,16 @@ export function foldTransfers(
         makeIssue(
           "duplicate-transfer-leg",
           `Transfer "${transferId}" must have one source and one destination leg.`,
+          "entries",
+        ),
+      );
+      continue;
+    }
+    if (source.id === destination.id) {
+      issues.push(
+        makeIssue(
+          "invalid-transfer-leg",
+          `Transfer "${transferId}" source and destination legs must have distinct entry IDs.`,
           "entries",
         ),
       );

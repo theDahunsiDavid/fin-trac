@@ -548,3 +548,51 @@ describe("budget regression hardening", () => {
     expect(incompatible).toMatchObject({ currencies: ["USD"] });
   });
 });
+
+describe("budget reversal of split entries", () => {
+  it("folds a reversed split expense to zero for a category budget", () => {
+    const original = entry("e1", {
+      amount: { currency: "NGN", minorUnits: "1000" },
+      categoryId: "cat-food",
+    });
+    const allocations: ReceiptAllocation[] = [
+      {
+        id: "a1",
+        entryId: "e1",
+        categoryId: "cat-food",
+        amount: { currency: "NGN", minorUnits: "600" },
+      },
+      {
+        id: "a2",
+        entryId: "e1",
+        categoryId: "cat-transport",
+        amount: { currency: "NGN", minorUnits: "400" },
+      },
+    ];
+    const result = computeBudgetStatus({
+      budget: categoryBudget("cat-food"),
+      entries: [original],
+      allocations,
+      corrections: [
+        {
+          kind: "reverse",
+          id: "c1",
+          targetEntryId: "e1",
+          recordedAt: createdAt,
+          createdBy: "u1",
+        },
+      ],
+      accounts,
+      categories,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value).toMatchObject({
+        consumedMinorUnits: "0",
+        remainingMinorUnits: "100000",
+        complete: true,
+        warnings: [],
+      });
+    }
+  });
+});

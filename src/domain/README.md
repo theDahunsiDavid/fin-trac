@@ -98,7 +98,10 @@ There is no root barrel; modules use relative imports. Foundational modules
   transfers, refunds, payees, accounts, splits, or precision. Same-file
   fingerprint/destination repeats are no-ops; conflicting fingerprints or legacy
   ID collisions invalidate the whole file atomically; generated IDs are
-  injected and must not collide.
+  injected and must not collide. The same-fingerprint no-op trusts the
+  caller-provided fingerprint matched to an existing source document for the
+  same owner/destination before canonical re-analysis; callers must not supply
+  a fingerprint inconsistent with the file contents.
 
 ## Deferred work
 

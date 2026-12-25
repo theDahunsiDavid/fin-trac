@@ -377,7 +377,7 @@ describe("receipt allocations", () => {
     ).toBe(false);
   });
 
-  it("validates allocation category IDs against supplied category context and rejects reversed targets", () => {
+  it("validates allocation category IDs against supplied category context", () => {
     const target = expense("e1", "1000");
     const missingCategory = foldLedger(
       {
@@ -392,11 +392,17 @@ describe("receipt allocations", () => {
         missingCategory.issues.some((issue) => issue.code === "missing-category"),
       ).toBe(true);
     }
+  });
 
-    const reversedTarget = foldLedger(
+  it("folds a reversed split entry to zero with no effective allocations", () => {
+    const target = expense("e1", "1000");
+    const result = foldLedger(
       {
         entries: [target],
-        allocations: [allocation("a1", "e1", "cat-food", "1000")],
+        allocations: [
+          allocation("a1", "e1", "cat-food", "600"),
+          allocation("a2", "e1", "cat-transport", "400"),
+        ],
         corrections: [
           {
             kind: "reverse",
@@ -409,14 +415,14 @@ describe("receipt allocations", () => {
       },
       context(),
     );
-    expect(reversedTarget.ok).toBe(false);
-    if (!reversedTarget.ok) {
-      expect(
-        reversedTarget.issues.some(
-          (issue) => issue.code === "invalid-allocation-target",
-        ),
-      ).toBe(true);
-    }
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.entries[0]).toMatchObject({
+      id: "e1",
+      reversed: true,
+      amount: { currency: "NGN", minorUnits: "0" },
+    });
+    expect(result.value.allocations).toEqual([]);
   });
 
   it("allows split refunds that sum exactly", () => {

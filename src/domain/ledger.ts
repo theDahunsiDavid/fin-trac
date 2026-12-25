@@ -1056,16 +1056,6 @@ function resolveEffectiveAllocations(
       );
       return;
     }
-    if (target.reversed) {
-      issues.push(
-        makeIssue(
-          "invalid-allocation-target",
-          "Allocations cannot target reversed entries.",
-          `allocations[${index}].entryId`,
-        ),
-      );
-      return;
-    }
     validatedOriginals.push(valid.value);
   });
 
@@ -1319,9 +1309,9 @@ export function validateEffectiveLedger(
 
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
 
-  const entries = [...input.entries].sort((a, b) =>
-    a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
-  );
+  const entries = input.entries
+    .map((entry) => clonePlain(entry))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const allocations = [...resolved]
     .map(cloneAllocation)
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

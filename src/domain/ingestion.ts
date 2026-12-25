@@ -65,6 +65,20 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+function clonePlain<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => clonePlain(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+      result[key] = clonePlain(nested);
+    }
+    return result as T;
+  }
+  return value;
+}
+
 export function validateSourceDocument(
   value: unknown,
   path = "sourceDocument",
@@ -118,7 +132,7 @@ export function validateSourceDocument(
   const createdAt = parseIsoTimestamp(value.createdAt, `${path}.createdAt`);
   if (!createdAt.ok) issues.push(...createdAt.issues);
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
-  return { ok: true, value: value as unknown as SourceDocument };
+  return { ok: true, value: clonePlain(value as unknown as SourceDocument) };
 }
 
 export function validateIngestObservation(
@@ -242,7 +256,7 @@ export function validateIngestObservation(
     );
   }
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
-  return { ok: true, value: value as unknown as IngestObservation };
+  return { ok: true, value: clonePlain(value as unknown as IngestObservation) };
 }
 
 export interface ReconcileInput {
@@ -272,17 +286,31 @@ function entryOwner(
     ?.ownerUserId;
 }
 
+function entrySourceOwner(
+  entry: LedgerEntry,
+  access: AccessContext,
+  documentsById: ReadonlyMap<string, SourceDocument>,
+): string | undefined {
+  if (entry.provenance.kind === "import") {
+    const doc = documentsById.get(entry.provenance.sourceDocumentId);
+    if (doc) return doc.ownerUserId;
+  }
+  return entryOwner(entry, access);
+}
+
 function hasSourceRecordDuplicate(
   observation: IngestObservation,
   existingEntries: readonly LedgerEntry[],
   access: AccessContext,
+  documentsById: ReadonlyMap<string, SourceDocument>,
 ): boolean {
   return existingEntries.some(
     (entry) =>
       entry.provenance.kind === "import" &&
       entry.provenance.sourceDocumentId === observation.sourceDocumentId &&
       entry.provenance.sourceRecordId === observation.sourceRecordId &&
-      entryOwner(entry, access) === observation.ownerUserId,
+      entrySourceOwner(entry, access, documentsById) ===
+        observation.ownerUserId,
   );
 }
 
@@ -290,6 +318,7 @@ function hasStableIdDuplicate(
   observation: IngestObservation,
   existingEntries: readonly LedgerEntry[],
   access: AccessContext,
+  documentsById: ReadonlyMap<string, SourceDocument>,
 ): boolean {
   if (!isNonEmptyString(observation.externalTransactionId)) return false;
   return existingEntries.some(
@@ -298,7 +327,8 @@ function hasStableIdDuplicate(
       entry.provenance.provider === observation.provider &&
       entry.provenance.externalTransactionId ===
         observation.externalTransactionId &&
-      entryOwner(entry, access) === observation.ownerUserId &&
+      entrySourceOwner(entry, access, documentsById) ===
+        observation.ownerUserId &&
       entry.accountId === observation.accountId,
   );
 }
@@ -318,6 +348,85 @@ function possibleMatches(
     )
     .map((entry) => entry.id)
     .sort(compareStrings);
+}
+
+function basicGateReasons(
+  observation: IngestObservation,
+  input: ReconcileInput,
+  documentsById: ReadonlyMap<string, SourceDocument>,
+): string[] {
+  const reasons: string[] = [];
+  if (observation.ownerUserId !== input.actorUserId) {
+    return ["access-denied"];
+  }
+  if (observation.accountId === undefined) {
+    return ["missing-account"];
+  }
+  if (
+    resolveAccountAccess(input.access, observation.accountId) !== "owner-write"
+  ) {
+    return ["access-denied"];
+  }
+  const sourceDocument = documentsById.get(observation.sourceDocumentId);
+  if (!sourceDocument) {
+    return ["missing-source-document"];
+  }
+  if (sourceDocument.ownerUserId !== observation.ownerUserId) {
+    return ["source-document-owner-mismatch"];
+  }
+  if (
+    sourceDocument.accountId !== undefined &&
+    sourceDocument.accountId !== observation.accountId
+  ) {
+    return ["source-document-account-mismatch"];
+  }
+  if (
+    observation.proposedKind !== "income" &&
+    observation.proposedKind !== "expense"
+  ) {
+    const reason =
+      observation.proposedKind === "transfer-candidate"
+        ? "transfer-candidate"
+        : observation.proposedKind === "refund-candidate"
+          ? "refund-candidate"
+          : "unknown-kind";
+    return [reason];
+  }
+  const expectedDirection =
+    observation.proposedKind === "income" ? "inflow" : "outflow";
+  if (observation.direction !== expectedDirection) {
+    reasons.push("direction-mismatch");
+  }
+  const observationAccount = input.access.accounts.find(
+    (account) => account.id === observation.accountId,
+  );
+  if (
+    observationAccount !== undefined &&
+    observationAccount.currency !== observation.amount.currency
+  ) {
+    reasons.push("account-currency-mismatch");
+  }
+  if (observation.categoryId !== undefined) {
+    if (input.access.categories === undefined) {
+      reasons.push("missing-category-context");
+    } else {
+      const category = input.access.categories.find(
+        (candidate) => candidate.id === observation.categoryId,
+      );
+      if (!category) {
+        reasons.push("missing-category");
+      } else if (category.ownerUserId !== observation.ownerUserId) {
+        reasons.push("category-access-denied");
+      }
+    }
+  }
+  if (
+    observation.externalTransactionId === undefined ||
+    observation.externalTransactionId.trim() === ""
+  ) {
+    reasons.push("missing-stable-id");
+  }
+  return [...new Set(reasons)].sort(compareStrings);
 }
 
 export function reconcileObservations(
@@ -360,6 +469,7 @@ export function reconcileObservations(
     documentsById.set(valid.value.id, valid.value);
   });
   const seenEntryIds = new Set<string>();
+  const validatedExistingEntries: LedgerEntry[] = [];
   input.existingEntries.forEach((entry, index) => {
     const valid = validateLedgerEntry(entry, `existingEntries[${index}]`);
     if (!valid.ok) {
@@ -376,6 +486,7 @@ export function reconcileObservations(
       );
     }
     seenEntryIds.add(valid.value.id);
+    validatedExistingEntries.push(valid.value);
   });
 
   const validatedObservations: IngestObservation[] = [];
@@ -408,88 +519,40 @@ export function reconcileObservations(
     compareStrings(a.id, b.id),
   );
 
-  const isAuthorized = (observation: IngestObservation): boolean => {
-    if (observation.ownerUserId !== input.actorUserId) return false;
-    if (observation.accountId === undefined) return false;
-    return (
-      resolveAccountAccess(input.access, observation.accountId) === "owner-write"
+  const gateReasonsById = new Map<string, string[]>();
+  for (const observation of sortedObservations) {
+    gateReasonsById.set(
+      observation.id,
+      basicGateReasons(observation, input, documentsById),
     );
-  };
+  }
+  const eligibleObservations = sortedObservations.filter(
+    (observation) => (gateReasonsById.get(observation.id) ?? []).length === 0,
+  );
 
   const batchDocRecordKeys = new Set<string>();
   const batchStableIdKeys = new Set<string>();
   const decisions: ReconciliationDecision[] = [];
 
   for (const observation of sortedObservations) {
-    if (observation.ownerUserId !== input.actorUserId) {
+    const gateReasons = gateReasonsById.get(observation.id) ?? [];
+    if (gateReasons.length > 0) {
       decisions.push({
         observationId: observation.id,
         decision: "review",
-        reasons: ["access-denied"],
+        reasons: gateReasons,
         candidateEntryIds: [],
       });
       continue;
     }
-    if (observation.accountId === undefined) {
-      decisions.push({
-        observationId: observation.id,
-        decision: "review",
-        reasons: ["missing-account"],
-        candidateEntryIds: [],
-      });
-      continue;
-    }
-    if (!isAuthorized(observation)) {
-      decisions.push({
-        observationId: observation.id,
-        decision: "review",
-        reasons: ["access-denied"],
-        candidateEntryIds: [],
-      });
-      continue;
-    }
-
-    const sourceDocument = documentsById.get(observation.sourceDocumentId);
-    if (!sourceDocument) {
-      decisions.push({
-        observationId: observation.id,
-        decision: "review",
-        reasons: ["missing-source-document"],
-        candidateEntryIds: [],
-      });
-      continue;
-    }
-    if (sourceDocument.ownerUserId !== observation.ownerUserId) {
-      decisions.push({
-        observationId: observation.id,
-        decision: "review",
-        reasons: ["source-document-owner-mismatch"],
-        candidateEntryIds: [],
-      });
-      continue;
-    }
-    if (
-      sourceDocument.accountId !== undefined &&
-      sourceDocument.accountId !== observation.accountId
-    ) {
-      decisions.push({
-        observationId: observation.id,
-        decision: "review",
-        reasons: ["source-document-account-mismatch"],
-        candidateEntryIds: [],
-      });
-      continue;
-    }
-
-    const docRecordKey = `${observation.sourceDocumentId}\u0000${observation.sourceRecordId}`;
-    const stableIdKey =
-      observation.externalTransactionId === undefined
-        ? undefined
-        : `${observation.ownerUserId}\u0000${observation.accountId}\u0000${observation.provider}\u0000${observation.externalTransactionId}`;
 
     if (
-      batchDocRecordKeys.has(docRecordKey) ||
-      hasSourceRecordDuplicate(observation, input.existingEntries, input.access)
+      hasSourceRecordDuplicate(
+        observation,
+        validatedExistingEntries,
+        input.access,
+        documentsById,
+      )
     ) {
       decisions.push({
         observationId: observation.id,
@@ -497,14 +560,15 @@ export function reconcileObservations(
         reasons: ["duplicate-source-record"],
         candidateEntryIds: [],
       });
-      batchDocRecordKeys.add(docRecordKey);
-      if (stableIdKey !== undefined) batchStableIdKeys.add(stableIdKey);
       continue;
     }
     if (
-      stableIdKey !== undefined &&
-      (batchStableIdKeys.has(stableIdKey) ||
-        hasStableIdDuplicate(observation, input.existingEntries, input.access))
+      hasStableIdDuplicate(
+        observation,
+        validatedExistingEntries,
+        input.access,
+        documentsById,
+      )
     ) {
       decisions.push({
         observationId: observation.id,
@@ -512,83 +576,31 @@ export function reconcileObservations(
         reasons: ["duplicate-stable-id"],
         candidateEntryIds: [],
       });
-      batchDocRecordKeys.add(docRecordKey);
-      batchStableIdKeys.add(stableIdKey);
       continue;
     }
-    batchDocRecordKeys.add(docRecordKey);
-    if (stableIdKey !== undefined) batchStableIdKeys.add(stableIdKey);
 
-    if (observation.proposedKind !== "income" && observation.proposedKind !== "expense") {
-      const reason =
-        observation.proposedKind === "transfer-candidate"
-          ? "transfer-candidate"
-          : observation.proposedKind === "refund-candidate"
-            ? "refund-candidate"
-            : "unknown-kind";
+    const docRecordKey = `${observation.sourceDocumentId}\u0000${observation.sourceRecordId}`;
+    const stableIdKey = `${observation.ownerUserId}\u0000${observation.accountId}\u0000${observation.provider}\u0000${observation.externalTransactionId}`;
+    if (batchDocRecordKeys.has(docRecordKey)) {
       decisions.push({
         observationId: observation.id,
-        decision: "review",
-        reasons: [reason],
+        decision: "duplicate",
+        reasons: ["duplicate-source-record"],
         candidateEntryIds: [],
       });
       continue;
     }
-    const expectedDirection =
-      observation.proposedKind === "income" ? "inflow" : "outflow";
-    if (observation.direction !== expectedDirection) {
+    if (batchStableIdKeys.has(stableIdKey)) {
       decisions.push({
         observationId: observation.id,
-        decision: "review",
-        reasons: ["direction-mismatch"],
-        candidateEntryIds: [],
-      });
-      continue;
-    }
-    const observationAccount = input.access.accounts.find(
-      (account) => account.id === observation.accountId,
-    );
-    if (
-      observationAccount !== undefined &&
-      observationAccount.currency !== observation.amount.currency
-    ) {
-      decisions.push({
-        observationId: observation.id,
-        decision: "review",
-        reasons: ["account-currency-mismatch"],
-        candidateEntryIds: [],
-      });
-      continue;
-    }
-    if (
-      observation.categoryId !== undefined &&
-      input.access.categories !== undefined &&
-      !input.access.categories.some(
-        (category) => category.id === observation.categoryId,
-      )
-    ) {
-      decisions.push({
-        observationId: observation.id,
-        decision: "review",
-        reasons: ["missing-category"],
-        candidateEntryIds: [],
-      });
-      continue;
-    }
-    if (
-      observation.externalTransactionId === undefined ||
-      observation.externalTransactionId.trim() === ""
-    ) {
-      decisions.push({
-        observationId: observation.id,
-        decision: "review",
-        reasons: ["missing-stable-id"],
+        decision: "duplicate",
+        reasons: ["duplicate-stable-id"],
         candidateEntryIds: [],
       });
       continue;
     }
 
-    const candidates = possibleMatches(observation, input.existingEntries);
+    const candidates = possibleMatches(observation, validatedExistingEntries);
     if (candidates.length > 0) {
       decisions.push({
         observationId: observation.id,
@@ -599,21 +611,16 @@ export function reconcileObservations(
       continue;
     }
 
-    const hasBatchAmbiguity = sortedObservations.some(
+    const hasBatchAmbiguity = eligibleObservations.some(
       (other) =>
         other.id !== observation.id &&
-        isAuthorized(other) &&
-        (other.proposedKind === "income" || other.proposedKind === "expense") &&
-        other.externalTransactionId !== undefined &&
-        other.externalTransactionId.trim() !== "" &&
         other.accountId === observation.accountId &&
         other.direction === observation.direction &&
         other.amount.currency === observation.amount.currency &&
         other.amount.minorUnits === observation.amount.minorUnits &&
         !(
           other.provider === observation.provider &&
-          other.externalTransactionId === observation.externalTransactionId &&
-          other.externalTransactionId !== undefined
+          other.externalTransactionId === observation.externalTransactionId
         ) &&
         !(
           other.sourceDocumentId === observation.sourceDocumentId &&
@@ -630,6 +637,8 @@ export function reconcileObservations(
       continue;
     }
 
+    batchDocRecordKeys.add(docRecordKey);
+    batchStableIdKeys.add(stableIdKey);
     decisions.push({
       observationId: observation.id,
       decision: "auto-promote",

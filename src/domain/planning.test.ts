@@ -131,3 +131,46 @@ describe("safe-to-spend contracts", () => {
     expect(JSON.parse(JSON.stringify(available))).toEqual(available);
   });
 });
+
+describe("planning validation immutability", () => {
+  it("clones obligation and expected-income validation outputs including nested extras", () => {
+    const obligationInput = {
+      ...obligation,
+      extra: { nested: { keep: true } },
+    };
+    const validObligation = validateRecurringObligation(obligationInput);
+    expect(validObligation.ok).toBe(true);
+    if (!validObligation.ok) return;
+    (
+      (obligationInput.extra as { nested: { keep: boolean } }).nested
+    ).keep = false;
+    expect(
+      (
+        (validObligation.value as unknown as { extra: { nested: { keep: boolean } } })
+          .extra.nested
+      ).keep,
+    ).toBe(true);
+
+    const incomeInput = {
+      id: "inc-1",
+      ownerUserId: "u1",
+      name: "Salary",
+      amount: { currency: "NGN", minorUnits: "500000" },
+      expectedDate: "2025-01-25",
+      status: "expected",
+      extra: { nested: { keep: true } },
+    };
+    const validIncome = validateExpectedIncome(incomeInput);
+    expect(validIncome.ok).toBe(true);
+    if (!validIncome.ok) return;
+    (
+      (incomeInput.extra as { nested: { keep: boolean } }).nested
+    ).keep = false;
+    expect(
+      (
+        (validIncome.value as unknown as { extra: { nested: { keep: boolean } } })
+          .extra.nested
+      ).keep,
+    ).toBe(true);
+  });
+});

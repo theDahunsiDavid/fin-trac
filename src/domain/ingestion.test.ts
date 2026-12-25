@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reconcileObservations, promoteObservation, type IngestObservation, type SourceDocument } from "./ingestion";
+import { reconcileObservations, promoteObservation, validateIngestObservation, type IngestObservation, type SourceDocument } from "./ingestion";
 import type { AccessContext } from "./access";
 import type { FinancialAccount, Workspace, WorkspaceMembership } from "./ownership";
 import type { LedgerEntry } from "./ledger";
@@ -61,6 +61,13 @@ const access: AccessContext = {
       sharedByUserId: "u2",
       access: "read",
       sharedAt: createdAt,
+    },
+  ],
+  categories: [
+    {
+      id: "cat-food",
+      ownerUserId: "u1",
+      name: "Food",
     },
   ],
 };
@@ -684,5 +691,212 @@ describe("ingestion promotion applicability hardening", () => {
         ["obs-usd-on-ngn", ["account-currency-mismatch"]],
       ]);
     }
+  });
+});
+
+describe("ingestion second-pass regression hardening", () => {
+  it("requires category ownership and category context for observations with categories", () => {
+    const foreignCategory = reconcileObservations({
+      observations: [observation("obs-foreign-cat", { categoryId: "cat-food" })],
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access: {
+        ...access,
+        categories: [{ id: "cat-food", ownerUserId: "u2", name: "Food" }],
+      },
+    });
+    expect(foreignCategory.ok).toBe(true);
+    if (foreignCategory.ok) {
+      expect(foreignCategory.value[0]).toMatchObject({
+        decision: "review",
+        reasons: ["category-access-denied"],
+      });
+    }
+
+    const missingContext = reconcileObservations({
+      observations: [observation("obs-no-cat-context", { categoryId: "cat-food" })],
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access: { ...access, categories: undefined },
+    });
+    expect(missingContext.ok).toBe(true);
+    if (missingContext.ok) {
+      expect(missingContext.value[0]).toMatchObject({
+        decision: "review",
+        reasons: ["missing-category-context"],
+      });
+    }
+
+    const promoteForeign = promoteObservation({
+      observation: observation("obs-foreign-cat", { categoryId: "cat-food" }),
+      entryId: "entry-foreign-cat",
+      actorUserId: "u1",
+      access: {
+        ...access,
+        categories: [{ id: "cat-food", ownerUserId: "u2", name: "Food" }],
+      },
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      recordedAt: createdAt,
+    });
+    expect(promoteForeign.ok).toBe(false);
+  });
+
+  it("does not let invalid observations suppress later valid duplicates in a batch", () => {
+    const observations = [
+      observation("obs-bad", {
+        sourceRecordId: "rec-shared",
+        proposedKind: "unknown",
+      }),
+      observation("obs-good", {
+        sourceRecordId: "rec-shared",
+        externalTransactionId: "ext-good",
+        amount: { currency: "NGN", minorUnits: "2000" },
+      }),
+      observation("obs-bad-stable", {
+        sourceRecordId: "rec-shared-stable",
+        externalTransactionId: "ext-shared",
+        direction: "inflow",
+      }),
+      observation("obs-good-stable", {
+        sourceRecordId: "rec-other",
+        externalTransactionId: "ext-shared",
+        amount: { currency: "NGN", minorUnits: "3000" },
+      }),
+      observation("obs-invalid-a", {
+        sourceRecordId: "rec-invalid-pair",
+        externalTransactionId: undefined,
+      }),
+      observation("obs-invalid-b", {
+        sourceRecordId: "rec-invalid-pair",
+        externalTransactionId: undefined,
+        amount: { currency: "NGN", minorUnits: "4000" },
+      }),
+    ];
+    const forward = reconcileObservations({
+      observations,
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access,
+    });
+    const reversed = reconcileObservations({
+      observations: [...observations].reverse(),
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access,
+    });
+    expect(forward.ok).toBe(true);
+    expect(reversed.ok).toBe(true);
+    if (!forward.ok || !reversed.ok) return;
+    expect(reversed.value).toEqual(forward.value);
+    expect(
+      forward.value.map((item) => [item.observationId, item.decision, item.reasons]),
+    ).toEqual([
+      ["obs-bad", "review", ["unknown-kind"]],
+      ["obs-bad-stable", "review", ["direction-mismatch"]],
+      ["obs-good", "auto-promote", []],
+      ["obs-good-stable", "auto-promote", []],
+      ["obs-invalid-a", "review", ["missing-stable-id"]],
+      ["obs-invalid-b", "review", ["missing-stable-id"]],
+    ]);
+  });
+
+  it("excludes invalid observations from batch ambiguity checks", () => {
+    const observations = [
+      observation("obs-valid", {
+        amount: { currency: "NGN", minorUnits: "1000" },
+        externalTransactionId: "ext-valid",
+      }),
+      observation("obs-missing-doc", {
+        sourceDocumentId: "missing-doc",
+        amount: { currency: "NGN", minorUnits: "1000" },
+        externalTransactionId: "ext-missing-doc",
+      }),
+      observation("obs-wrong-currency", {
+        amount: { currency: "USD", minorUnits: "1000" },
+        externalTransactionId: "ext-wrong-currency",
+      }),
+      observation("obs-bad-direction", {
+        direction: "inflow",
+        amount: { currency: "NGN", minorUnits: "1000" },
+        externalTransactionId: "ext-bad-direction",
+      }),
+    ];
+    const forward = reconcileObservations({
+      observations,
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access,
+    });
+    const reversed = reconcileObservations({
+      observations: [...observations].reverse(),
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access,
+    });
+    expect(forward.ok).toBe(true);
+    expect(reversed.ok).toBe(true);
+    if (!forward.ok || !reversed.ok) return;
+    expect(reversed.value).toEqual(forward.value);
+    expect(
+      forward.value.find((item) => item.observationId === "obs-valid"),
+    ).toMatchObject({ decision: "auto-promote", reasons: [] });
+    expect(
+      forward.value.find((item) => item.observationId === "obs-missing-doc"),
+    ).toMatchObject({ decision: "review", reasons: ["missing-source-document"] });
+    expect(
+      forward.value.find((item) => item.observationId === "obs-wrong-currency"),
+    ).toMatchObject({ decision: "review", reasons: ["account-currency-mismatch"] });
+    expect(
+      forward.value.find((item) => item.observationId === "obs-bad-direction"),
+    ).toMatchObject({ decision: "review", reasons: ["direction-mismatch"] });
+  });
+
+  it("detects source-record duplicates even when the existing entry account is omitted from access accounts", () => {
+    const existingOnOmittedAccount = existingImportedEntry(
+      "e-omitted",
+      {
+        kind: "import",
+        sourceDocumentId: "doc-1",
+        observationId: "obs-old",
+        sourceRecordId: "rec-obs-a",
+        provider: "test-bank",
+        externalTransactionId: "ext-old",
+      },
+      { accountId: "acct-omitted" },
+    );
+    const result = reconcileObservations({
+      observations: [observation("obs-a")],
+      existingEntries: [existingOnOmittedAccount],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value[0]).toMatchObject({
+        decision: "duplicate",
+        reasons: ["duplicate-source-record"],
+      });
+    }
+  });
+
+  it("clones observation validation output away from caller raw records", () => {
+    const input = observation("obs-clone", {
+      rawRecord: { nested: { keep: true } },
+    });
+    const validated = validateIngestObservation(input);
+    expect(validated.ok).toBe(true);
+    if (!validated.ok) return;
+    (input.rawRecord.nested as { keep: boolean }).keep = false;
+    expect(
+      (validated.value.rawRecord.nested as { keep: boolean }).keep,
+    ).toBe(true);
   });
 });

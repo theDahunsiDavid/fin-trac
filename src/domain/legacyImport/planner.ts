@@ -9,6 +9,7 @@ import {
   validateAccountShare,
   validateCategory,
   validateFinancialAccount,
+  validatePayee,
   validateWorkspace,
   validateWorkspaceMembership,
   type Category,
@@ -24,7 +25,10 @@ import {
   sortIssues,
   type DomainIssue,
 } from "../result";
-import { parseLegacyBackupText, type LegacyRawRecord } from "./legacyAdapter";
+import {
+  parseLegacyBackupTextForPlanning,
+  type LegacyRawRecord,
+} from "./legacyAdapter";
 
 export type { LegacyBackupData, LegacyRawRecord } from "./legacyAdapter";
 
@@ -795,6 +799,44 @@ function validateRequest(request: unknown): RequestValidation {
       );
       if (!valid.ok) accessIssues.push(...valid.issues);
     });
+    if (request.access.categories !== undefined) {
+      if (!Array.isArray(request.access.categories)) {
+        accessIssues.push(
+          makeIssue(
+            "invalid-access",
+            "Access categories must be an array when present.",
+            "request.access.categories",
+          ),
+        );
+      } else {
+        request.access.categories.forEach((category, index) => {
+          const valid = validateCategory(
+            category,
+            `request.access.categories[${index}]`,
+          );
+          if (!valid.ok) accessIssues.push(...valid.issues);
+        });
+      }
+    }
+    if (request.access.payees !== undefined) {
+      if (!Array.isArray(request.access.payees)) {
+        accessIssues.push(
+          makeIssue(
+            "invalid-access",
+            "Access payees must be an array when present.",
+            "request.access.payees",
+          ),
+        );
+      } else {
+        request.access.payees.forEach((payee, index) => {
+          const valid = validatePayee(
+            payee,
+            `request.access.payees[${index}]`,
+          );
+          if (!valid.ok) accessIssues.push(...valid.issues);
+        });
+      }
+    }
     if (accessIssues.length > 0) {
       issues.push(...accessIssues);
     } else {
@@ -990,6 +1032,14 @@ export function planLegacyImport(
   backup: unknown,
   request: LegacyImportRequest,
 ): LegacyPlanResult {
+  return planLegacyImportInternal(backup, request, []);
+}
+
+function planLegacyImportInternal(
+  backup: unknown,
+  request: LegacyImportRequest,
+  extraEnvelopeIssues: readonly DomainIssue[],
+): LegacyPlanResult {
   const extracted = extractBackup(backup);
   if ("fatal" in extracted) {
     return invalidResult(emptyPreview(extracted.fatal), extracted.fatal);
@@ -1022,7 +1072,7 @@ export function planLegacyImport(
     totalsByCurrency,
     mappings: transactionAnalyses.map((analysis) => analysis.mapping),
   };
-  const envelopeIssues = [...extracted.issues];
+  const envelopeIssues = [...extraEnvelopeIssues, ...extracted.issues];
 
   const validatedRequest = validateRequest(request);
   if (validatedRequest.issues.length > 0) {
@@ -1162,6 +1212,12 @@ export function planLegacyImport(
     reservedIds.add(membership.id);
   }
   for (const share of validatedAccess.shares) reservedIds.add(share.id);
+  if (validatedAccess.categories !== undefined) {
+    for (const category of validatedAccess.categories) reservedIds.add(category.id);
+  }
+  if (validatedAccess.payees !== undefined) {
+    for (const payee of validatedAccess.payees) reservedIds.add(payee.id);
+  }
   for (const doc of validatedRequest.existingSourceDocuments) {
     reservedIds.add(doc.id);
   }
@@ -1474,10 +1530,12 @@ export function planLegacyImportFromText(
   text: string,
   request: LegacyImportRequest,
 ): LegacyPlanResult {
-  const parsed = parseLegacyBackupText(text);
-  if (!parsed.ok) {
-    const preview = emptyPreview(parsed.issues);
-    return invalidResult(preview, parsed.issues);
+  const parsed = parseLegacyBackupTextForPlanning(text);
+  if (parsed.backup !== undefined) {
+    return planLegacyImport(parsed.backup, request);
   }
-  return planLegacyImport(parsed.value, request);
+  if (parsed.raw !== undefined) {
+    return planLegacyImportInternal(parsed.raw, request, parsed.issues);
+  }
+  return invalidResult(emptyPreview(parsed.issues), parsed.issues);
 }

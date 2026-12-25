@@ -45,6 +45,20 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+function clonePlain<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => clonePlain(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+      result[key] = clonePlain(nested);
+    }
+    return result as T;
+  }
+  return value;
+}
+
 export function validateRecurringObligation(
   value: unknown,
   path = "obligation",
@@ -97,7 +111,7 @@ export function validateRecurringObligation(
     );
   }
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
-  return { ok: true, value: value as unknown as RecurringObligation };
+  return { ok: true, value: clonePlain(value as unknown as RecurringObligation) };
 }
 
 export interface ObligationOccurrence {
@@ -184,7 +198,7 @@ export function validateExpectedIncome(
     );
   }
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
-  return { ok: true, value: value as unknown as ExpectedIncome };
+  return { ok: true, value: clonePlain(value as unknown as ExpectedIncome) };
 }
 
 export interface SafeToSpendRequest {

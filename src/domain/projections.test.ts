@@ -789,3 +789,54 @@ describe("projection allocation conservative validation", () => {
     }
   });
 });
+
+describe("projection reversal of split entries", () => {
+  it("folds a reversed split expense to zero without rejecting stored allocations", () => {
+    const original = entry("e1", {
+      amount: { currency: "NGN", minorUnits: "1000" },
+      categoryId: "cat-food",
+    });
+    const allocations: ReceiptAllocation[] = [
+      {
+        id: "a1",
+        entryId: "e1",
+        categoryId: "cat-food",
+        amount: { currency: "NGN", minorUnits: "600" },
+      },
+      {
+        id: "a2",
+        entryId: "e1",
+        categoryId: "cat-transport",
+        amount: { currency: "NGN", minorUnits: "400" },
+      },
+    ];
+    const result = projectLedger(
+      baseInput({
+        entries: [original],
+        allocations,
+        corrections: [
+          {
+            kind: "reverse",
+            id: "c1",
+            targetEntryId: "e1",
+            recordedAt: createdAt,
+            createdBy: "u1",
+          },
+        ],
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.accounts[0]).toMatchObject({
+      accountId: "acct-a",
+      activitySignedMinorUnits: "0",
+      balanceSignedMinorUnits: "100000",
+    });
+    expect(result.value.incomeExpenseByCurrency[0]).toEqual({
+      currency: "NGN",
+      incomeSignedMinorUnits: "0",
+      netExpenseSignedMinorUnits: "0",
+      netSignedMinorUnits: "0",
+    });
+  });
+});

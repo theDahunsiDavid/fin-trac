@@ -488,6 +488,20 @@ describe("transfer correction folding", () => {
     if (!duplicate.ok) {
       expect(duplicate.issues.some((issue) => issue.code === "duplicate-transfer-leg")).toBe(true);
     }
+
+    const duplicateIdLeg = { ...entries[1], id: entries[0].id };
+    const duplicateId = foldTransfers(
+      [transfer],
+      [],
+      [entries[0], duplicateIdLeg],
+      accounts,
+    );
+    expect(duplicateId.ok).toBe(false);
+    if (!duplicateId.ok) {
+      expect(duplicateId.issues.some((issue) => issue.code === "duplicate-entry-id")).toBe(
+        true,
+      );
+    }
   });
 });
 

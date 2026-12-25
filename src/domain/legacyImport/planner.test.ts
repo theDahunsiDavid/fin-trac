@@ -1074,3 +1074,84 @@ describe("legacy planner regression hardening", () => {
     expect(rawRecord.nested).toEqual({ keep: true });
   });
 });
+
+describe("legacy planner third-pass hardening", () => {
+  it("reserves optional access categories and payees IDs", () => {
+    const categoryCollision = planFromRaw(
+      rawBackup(),
+      makeRequest({
+        access: {
+          actorUserId: "u1",
+          accounts: [ngnAccount],
+          workspaces: [],
+          memberships: [],
+          shares: [],
+          categories: [
+            { id: "cat-access", ownerUserId: "u1", name: "Access Food" },
+          ],
+        },
+        idFactory: makeFactory({
+          categoryId: () => "cat-access",
+        }),
+      }),
+    );
+    expect(categoryCollision.state).toBe("invalid");
+    expect(
+      categoryCollision.issues.some(
+        (issue) => issue.code === "generated-id-collision",
+      ),
+    ).toBe(true);
+
+    const payeeCollision = planFromRaw(
+      rawBackup(),
+      makeRequest({
+        access: {
+          actorUserId: "u1",
+          accounts: [ngnAccount],
+          workspaces: [],
+          memberships: [],
+          shares: [],
+          payees: [{ id: "pay-1", ownerUserId: "u1", name: "Market" }],
+        },
+        idFactory: makeFactory({
+          entryId: () => "pay-1",
+        }),
+      }),
+    );
+    expect(payeeCollision.state).toBe("invalid");
+    expect(
+      payeeCollision.issues.some(
+        (issue) => issue.code === "generated-id-collision",
+      ),
+    ).toBe(true);
+  });
+
+  it("returns partial previews for parseable text rejected by envelope validation", () => {
+    const raw = rawBackup();
+    raw.exportedAt = "not-a-timestamp";
+    const result = planLegacyImportFromText(JSON.stringify(raw), makeRequest());
+    expect(result.state).toBe("invalid");
+    expect(result.plan).toBeUndefined();
+    expect(result.preview.transactionCount).toBe(3);
+    expect(result.preview.categoryCount).toBe(2);
+    expect(result.preview.mappings).toHaveLength(3);
+    expect(result.preview.totalsByCurrency).toEqual([
+      {
+        currency: "NGN",
+        transactionCount: 3,
+        creditCount: 1,
+        debitCount: 2,
+        creditTotalMinorUnits: "25000075",
+        debitTotalMinorUnits: "1235050",
+      },
+    ]);
+    expect(result.issues.length).toBeGreaterThan(0);
+
+    const valid = planLegacyImportFromText(
+      JSON.stringify(rawBackup()),
+      makeRequest(),
+    );
+    expect(valid.state).toBe("ready");
+    expect(valid.plan?.entries).toHaveLength(3);
+  });
+});

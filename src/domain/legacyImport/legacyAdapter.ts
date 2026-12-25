@@ -3,7 +3,12 @@ import {
   validateLegacyBackup,
   type LegacyBackupV1,
 } from "../../services/backup/legacyBackupFormat";
-import { makeIssue, sortIssues, type DomainResult } from "../result";
+import {
+  makeIssue,
+  sortIssues,
+  type DomainIssue,
+  type DomainResult,
+} from "../result";
 
 export type { LegacyBackupV1 };
 
@@ -23,15 +28,22 @@ function toBackupData(backup: LegacyBackupV1): LegacyBackupData {
   };
 }
 
-function errorsToResult(errors: readonly string[]): DomainResult<LegacyBackupData> {
-  return {
-    ok: false,
-    issues: sortIssues(
-      errors.map((message) =>
-        makeIssue("legacy-backup-invalid", message, "backup"),
-      ),
+function errorsToIssues(errors: readonly string[]) {
+  return sortIssues(
+    errors.map((message) =>
+      makeIssue("legacy-backup-invalid", message, "backup"),
     ),
-  };
+  );
+}
+
+function errorsToResult(errors: readonly string[]): DomainResult<LegacyBackupData> {
+  return { ok: false, issues: errorsToIssues(errors) };
+}
+
+export interface LegacyBackupTextForPlanning {
+  readonly backup?: LegacyBackupData;
+  readonly raw?: unknown;
+  readonly issues: readonly DomainIssue[];
 }
 
 export function validateLegacyBackupData(
@@ -48,4 +60,22 @@ export function parseLegacyBackupText(
   const result = parseLegacyBackup(text);
   if (!result.ok) return errorsToResult(result.errors);
   return { ok: true, value: toBackupData(result.backup) };
+}
+
+export function parseLegacyBackupTextForPlanning(
+  text: string,
+): LegacyBackupTextForPlanning {
+  const result = parseLegacyBackup(text);
+  if (result.ok) return { backup: toBackupData(result.backup), issues: [] };
+  const issues = errorsToIssues(result.errors);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { issues };
+  }
+  if (raw !== null && typeof raw === "object" && !Array.isArray(raw)) {
+    return { raw, issues };
+  }
+  return { issues };
 }
