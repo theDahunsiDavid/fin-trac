@@ -6,8 +6,11 @@ import {
   validateCurrencyCode,
 } from "../money";
 import {
+  validateAccountShare,
   validateCategory,
   validateFinancialAccount,
+  validateWorkspace,
+  validateWorkspaceMembership,
   type Category,
   type FinancialAccount,
 } from "../ownership";
@@ -20,7 +23,6 @@ import {
   makeIssue,
   sortIssues,
   type DomainIssue,
-  type DomainResult,
 } from "../result";
 import { parseLegacyBackupText, type LegacyRawRecord } from "./legacyAdapter";
 
@@ -141,9 +143,10 @@ interface PreviewBase {
 }
 
 interface BackupExtraction {
-  readonly exportedAt: string;
+  readonly exportedAt?: string;
   readonly transactions: readonly unknown[];
   readonly categories: readonly unknown[];
+  readonly issues: readonly DomainIssue[];
 }
 
 interface RequestValidation {
@@ -169,6 +172,20 @@ function isNonEmptyString(value: unknown): value is string {
 
 function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function clonePlain<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => clonePlain(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+      result[key] = clonePlain(nested);
+    }
+    return result as T;
+  }
+  return value;
 }
 
 function buildPreview(
@@ -223,11 +240,12 @@ function invalidResult(
   };
 }
 
-function extractBackup(backup: unknown): DomainResult<BackupExtraction> {
+function extractBackup(
+  backup: unknown,
+): { readonly fatal: readonly DomainIssue[] } | BackupExtraction {
   if (!isPlainObject(backup)) {
     return {
-      ok: false,
-      issues: [
+      fatal: [
         makeIssue("invalid-backup", "Legacy backup data must be an object.", "backup"),
       ],
     };
@@ -235,7 +253,10 @@ function extractBackup(backup: unknown): DomainResult<BackupExtraction> {
   const issues: DomainIssue[] = [];
   const exportedAt = parseIsoTimestamp(backup.exportedAt, "backup.exportedAt");
   if (!exportedAt.ok) issues.push(...exportedAt.issues);
-  if (!Array.isArray(backup.transactions)) {
+  let transactions: readonly unknown[] = [];
+  if (Array.isArray(backup.transactions)) {
+    transactions = backup.transactions;
+  } else {
     issues.push(
       makeIssue(
         "invalid-backup",
@@ -244,7 +265,10 @@ function extractBackup(backup: unknown): DomainResult<BackupExtraction> {
       ),
     );
   }
-  if (!Array.isArray(backup.categories)) {
+  let categories: readonly unknown[] = [];
+  if (Array.isArray(backup.categories)) {
+    categories = backup.categories;
+  } else {
     issues.push(
       makeIssue(
         "invalid-backup",
@@ -253,15 +277,11 @@ function extractBackup(backup: unknown): DomainResult<BackupExtraction> {
       ),
     );
   }
-  if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
-  if (!exportedAt.ok) return { ok: false, issues: sortIssues(issues) };
   return {
-    ok: true,
-    value: {
-      exportedAt: exportedAt.value,
-      transactions: backup.transactions as readonly unknown[],
-      categories: backup.categories as readonly unknown[],
-    },
+    ...(exportedAt.ok ? { exportedAt: exportedAt.value } : {}),
+    transactions,
+    categories,
+    issues: sortIssues(issues),
   };
 }
 
@@ -375,7 +395,7 @@ function analyzeCategories(
       ...(color === undefined ? {} : { color }),
       ...(createdAt === undefined ? {} : { createdAt }),
       ...(updatedAt === undefined ? {} : { updatedAt }),
-      rawRecord: { ...raw },
+      rawRecord: clonePlain(raw),
       issues: categoryIssues,
     });
   }
@@ -666,7 +686,7 @@ function analyzeTransactions(
     analyses.push({
       legacyId,
       legacyIdValid,
-      rawRecord: { ...record },
+      rawRecord: clonePlain(record),
       legacyType,
       legacyTypeText,
       currency,
@@ -741,31 +761,69 @@ function validateRequest(request: unknown): RequestValidation {
       ),
     );
   } else {
-    access = request.access as unknown as AccessContext;
-    if (actor.ok && destination.ok) {
-      if (access.actorUserId !== actor.value) {
-        issues.push(
-          makeIssue(
-            "account-write-denied",
-            "Access context actor must match the request actor.",
-            "request.access.actorUserId",
-          ),
-        );
-      } else {
-        const write = checkAccountWrite(access, destination.value.id);
-        if (!write.ok) {
-          issues.push(...write.issues);
-        } else if (
-          write.value.ownerUserId !== destination.value.ownerUserId ||
-          destination.value.ownerUserId !== actor.value
-        ) {
+    const accessIssues: DomainIssue[] = [];
+    const accessActor = validateId(
+      request.access.actorUserId,
+      "request.access.actorUserId",
+    );
+    if (!accessActor.ok) accessIssues.push(...accessActor.issues);
+    request.access.accounts.forEach((account, index) => {
+      const valid = validateFinancialAccount(
+        account,
+        `request.access.accounts[${index}]`,
+      );
+      if (!valid.ok) accessIssues.push(...valid.issues);
+    });
+    request.access.workspaces.forEach((workspace, index) => {
+      const valid = validateWorkspace(
+        workspace,
+        `request.access.workspaces[${index}]`,
+      );
+      if (!valid.ok) accessIssues.push(...valid.issues);
+    });
+    request.access.memberships.forEach((membership, index) => {
+      const valid = validateWorkspaceMembership(
+        membership,
+        `request.access.memberships[${index}]`,
+      );
+      if (!valid.ok) accessIssues.push(...valid.issues);
+    });
+    request.access.shares.forEach((share, index) => {
+      const valid = validateAccountShare(
+        share,
+        `request.access.shares[${index}]`,
+      );
+      if (!valid.ok) accessIssues.push(...valid.issues);
+    });
+    if (accessIssues.length > 0) {
+      issues.push(...accessIssues);
+    } else {
+      access = request.access as unknown as AccessContext;
+      if (actor.ok && destination.ok) {
+        if (access.actorUserId !== actor.value) {
           issues.push(
             makeIssue(
               "account-write-denied",
-              "Only the destination account owner can import into it.",
-              "request.destinationAccount",
+              "Access context actor must match the request actor.",
+              "request.access.actorUserId",
             ),
           );
+        } else {
+          const write = checkAccountWrite(access, destination.value.id);
+          if (!write.ok) {
+            issues.push(...write.issues);
+          } else if (
+            write.value.ownerUserId !== destination.value.ownerUserId ||
+            destination.value.ownerUserId !== actor.value
+          ) {
+            issues.push(
+              makeIssue(
+                "account-write-denied",
+                "Only the destination account owner can import into it.",
+                "request.destinationAccount",
+              ),
+            );
+          }
         }
       }
     }
@@ -933,8 +991,8 @@ export function planLegacyImport(
   request: LegacyImportRequest,
 ): LegacyPlanResult {
   const extracted = extractBackup(backup);
-  if (!extracted.ok) {
-    return invalidResult(emptyPreview(extracted.issues), extracted.issues);
+  if ("fatal" in extracted) {
+    return invalidResult(emptyPreview(extracted.fatal), extracted.fatal);
   }
 
   const rawDestination =
@@ -948,26 +1006,38 @@ export function planLegacyImport(
 
   const analysisIssues: DomainIssue[] = [];
   const categoryAnalyses = analyzeCategories(
-    extracted.value.categories,
+    extracted.categories,
     analysisIssues,
   );
   const { analyses: transactionAnalyses, totalsByCurrency } =
     analyzeTransactions(
-      extracted.value.transactions,
+      extracted.transactions,
       destinationCurrency,
       analysisIssues,
     );
 
   const previewBase: PreviewBase = {
-    transactionCount: extracted.value.transactions.length,
-    categoryCount: extracted.value.categories.length,
+    transactionCount: extracted.transactions.length,
+    categoryCount: extracted.categories.length,
     totalsByCurrency,
     mappings: transactionAnalyses.map((analysis) => analysis.mapping),
   };
+  const envelopeIssues = [...extracted.issues];
 
   const validatedRequest = validateRequest(request);
   if (validatedRequest.issues.length > 0) {
-    const issues = [...analysisIssues, ...validatedRequest.issues];
+    const issues = [...envelopeIssues, ...analysisIssues, ...validatedRequest.issues];
+    return invalidResult(
+      buildPreview(
+        previewBase,
+        { categoryCreates: 0, categoryReuses: 0, entryCreates: 0 },
+        issues,
+      ),
+      issues,
+    );
+  }
+  if (envelopeIssues.length > 0) {
+    const issues = [...envelopeIssues, ...analysisIssues];
     return invalidResult(
       buildPreview(
         previewBase,
@@ -987,25 +1057,12 @@ export function planLegacyImport(
     const matchingDocs = validatedRequest.existingSourceDocuments.filter(
       (doc) => doc.fileFingerprint === validatedRequest.fileFingerprint,
     );
-    const sameDestination = matchingDocs.find(
-      (doc) =>
-        doc.kind === "legacy-backup-v1" &&
-        doc.ownerUserId === destinationAccount.ownerUserId &&
-        doc.accountId === destinationAccount.id,
-    );
-    if (sameDestination) {
-      return {
-        state: "noop",
-        preview: buildPreview(
-          previewBase,
-          { categoryCreates: 0, categoryReuses: 0, entryCreates: 0 },
-          [],
-          "existing",
-        ),
-        issues: [],
-      };
-    }
-    if (matchingDocs.length > 0) {
+    const isSameDestination = (doc: SourceDocument): boolean =>
+      doc.kind === "legacy-backup-v1" &&
+      doc.ownerUserId === destinationAccount.ownerUserId &&
+      doc.accountId === destinationAccount.id;
+    const foreignMatch = matchingDocs.find((doc) => !isSameDestination(doc));
+    if (foreignMatch) {
       const issues = [
         ...analysisIssues,
         makeIssue(
@@ -1022,6 +1079,18 @@ export function planLegacyImport(
         ),
         issues,
       );
+    }
+    if (matchingDocs.length > 0) {
+      return {
+        state: "noop",
+        preview: buildPreview(
+          previewBase,
+          { categoryCreates: 0, categoryReuses: 0, entryCreates: 0 },
+          [],
+          "existing",
+        ),
+        issues: [],
+      };
     }
   }
 
@@ -1083,6 +1152,16 @@ export function planLegacyImport(
   }
 
   const reservedIds = new Set<string>();
+  reservedIds.add(destinationAccount.id);
+  const validatedAccess = validatedRequest.access!;
+  for (const account of validatedAccess.accounts) reservedIds.add(account.id);
+  for (const workspace of validatedAccess.workspaces) {
+    reservedIds.add(workspace.id);
+  }
+  for (const membership of validatedAccess.memberships) {
+    reservedIds.add(membership.id);
+  }
+  for (const share of validatedAccess.shares) reservedIds.add(share.id);
   for (const doc of validatedRequest.existingSourceDocuments) {
     reservedIds.add(doc.id);
   }
@@ -1156,7 +1235,7 @@ export function planLegacyImport(
       ? {}
       : { fileFingerprint: validatedRequest.fileFingerprint }),
     accountId: destinationAccount.id,
-    originalExportedAt: extracted.value.exportedAt,
+    originalExportedAt: extracted.exportedAt!,
     receivedAt: recordedAt,
     createdAt: recordedAt,
   };

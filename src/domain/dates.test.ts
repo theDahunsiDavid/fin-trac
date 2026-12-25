@@ -116,3 +116,18 @@ describe("month ranges and date helpers", () => {
     expect(compareIsoDates("2025-02-01", "2025-01-31")).toBe(1);
   });
 });
+
+describe("date range boundary hardening", () => {
+  it("rejects month ranges beyond the supported ISO year 9999", () => {
+    const overflow = monthRange("9999-12");
+    expect(overflow.ok).toBe(false);
+    if (!overflow.ok) {
+      expect(overflow.issues[0].code).toBe("date-overflow");
+    }
+    expect(datesWithinMonth(["9999-12-31"], "9999-12").ok).toBe(false);
+    expect(monthRange("9999-11")).toEqual({
+      ok: true,
+      value: { start: "9999-11-01", endExclusive: "9999-12-01" },
+    });
+  });
+});

@@ -891,3 +891,186 @@ describe("legacy backup v1 planner", () => {
     expect(request.existingEntries).toEqual([]);
   });
 });
+
+describe("legacy planner regression hardening", () => {
+  it("returns invalid without throwing for malformed access context elements", () => {
+    const malformedAccessRequest = makeRequest({
+      access: {
+        actorUserId: "u1",
+        accounts: [null],
+        workspaces: [],
+        memberships: [],
+        shares: [],
+      } as never,
+    });
+    expect(() => planFromRaw(rawBackup(), malformedAccessRequest)).not.toThrow();
+    const result = planFromRaw(rawBackup(), malformedAccessRequest);
+    expect(result.state).toBe("invalid");
+    expect(result.plan).toBeUndefined();
+    expect(result.preview.transactionCount).toBe(3);
+    expect(result.preview.mappings).toHaveLength(3);
+    expect(result.issues.length).toBeGreaterThan(0);
+
+    const nullRequest = planLegacyImport(
+      validateLegacyBackupData(rawBackup()).ok
+        ? (validateLegacyBackupData(rawBackup()) as { ok: true; value: unknown }).value
+        : null,
+      null as never,
+    );
+    expect(nullRequest.state).toBe("invalid");
+    expect(nullRequest.issues.length).toBeGreaterThan(0);
+  });
+
+  it("reserves destination account and access-context IDs against generated collisions", () => {
+    const destinationIdCollision = planFromRaw(
+      rawBackup(),
+      makeRequest({
+        idFactory: makeFactory({
+          sourceDocumentId: () => "acct-ngn",
+        }),
+      }),
+    );
+    expect(destinationIdCollision.state).toBe("invalid");
+    expect(
+      destinationIdCollision.issues.some(
+        (issue) => issue.code === "generated-id-collision",
+      ),
+    ).toBe(true);
+
+    const workspace = {
+      id: "ws-1",
+      ownerUserId: "u1",
+      name: "Home",
+      reportingCurrency: "NGN",
+      createdAt,
+    };
+    const workspaceIdCollision = planFromRaw(
+      rawBackup(),
+      makeRequest({
+        access: {
+          actorUserId: "u1",
+          accounts: [ngnAccount],
+          workspaces: [workspace],
+          memberships: [],
+          shares: [],
+        },
+        idFactory: makeFactory({
+          categoryId: () => "ws-1",
+        }),
+      }),
+    );
+    expect(workspaceIdCollision.state).toBe("invalid");
+    expect(
+      workspaceIdCollision.issues.some(
+        (issue) => issue.code === "generated-id-collision",
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects a fingerprint that is used elsewhere even when the same destination also matches", () => {
+    const sameDestination: SourceDocument = {
+      id: "doc-prev",
+      ownerUserId: "u1",
+      kind: "legacy-backup-v1",
+      fileFingerprint: "fp-1",
+      accountId: "acct-ngn",
+      originalExportedAt: exportedAt,
+      receivedAt: createdAt,
+      createdAt,
+    };
+    const elsewhere: SourceDocument = {
+      id: "doc-foreign",
+      ownerUserId: "u1",
+      kind: "legacy-backup-v1",
+      fileFingerprint: "fp-1",
+      accountId: "acct-other",
+      originalExportedAt: exportedAt,
+      receivedAt: createdAt,
+      createdAt,
+    };
+    const result = planFromRaw(
+      rawBackup(),
+      makeRequest({
+        existingSourceDocuments: [sameDestination, elsewhere],
+      }),
+    );
+    expect(result.state).toBe("invalid");
+    expect(result.plan).toBeUndefined();
+    expect(
+      result.issues.some((issue) => issue.code === "fingerprint-used-elsewhere"),
+    ).toBe(true);
+  });
+
+  it("computes partial previews for early envelope failures when records are analyzable", () => {
+    const validData = validateLegacyBackupData(rawBackup());
+    if (!validData.ok) throw new Error("fixture failed");
+    const badExport = planLegacyImport(
+      {
+        exportedAt: "not-a-timestamp",
+        transactions: standardTransactions(),
+        categories: standardCategories(),
+      },
+      makeRequest(),
+    );
+    expect(badExport.state).toBe("invalid");
+    expect(badExport.preview.transactionCount).toBe(3);
+    expect(badExport.preview.categoryCount).toBe(2);
+    expect(badExport.preview.mappings).toHaveLength(3);
+    expect(badExport.preview.totalsByCurrency).toEqual([
+      {
+        currency: "NGN",
+        transactionCount: 3,
+        creditCount: 1,
+        debitCount: 2,
+        creditTotalMinorUnits: "25000075",
+        debitTotalMinorUnits: "1235050",
+      },
+    ]);
+    expect(badExport.issues.some((issue) => issue.code === "invalid-timestamp")).toBe(
+      true,
+    );
+
+    const missingCategories = planLegacyImport(
+      {
+        exportedAt,
+        transactions: validData.value.transactions as unknown[],
+      },
+      makeRequest(),
+    );
+    expect(missingCategories.state).toBe("invalid");
+    expect(missingCategories.preview.transactionCount).toBe(3);
+    expect(missingCategories.preview.categoryCount).toBe(0);
+    expect(missingCategories.preview.mappings).toHaveLength(3);
+    expect(
+      missingCategories.issues.some(
+        (issue) => issue.code === "invalid-backup",
+      ),
+    ).toBe(true);
+  });
+
+  it("does not alias unknown legacy record fields in planned raw records", () => {
+    const raw = rawBackup();
+    const data = validateLegacyBackupData(raw);
+    if (!data.ok) throw new Error("fixture failed");
+    const result = planLegacyImport(data.value, makeRequest());
+    expect(result.state).toBe("ready");
+    if (!result.plan) return;
+    const entry = result.plan.entries.find(
+      (item) => item.id === "entry-legacy-tx-2",
+    );
+    if (!entry || entry.provenance.kind !== "legacy-backup") {
+      throw new Error("expected legacy entry");
+    }
+    const rawRecord = entry.provenance.rawRecord as {
+      memo?: string;
+      nested?: { keep?: boolean };
+    };
+    expect(rawRecord).toEqual({ ...standardTransactions()[0] });
+
+    const rawTransaction = (raw.transactions as Record<string, unknown>[])[0];
+    rawTransaction.memo = "mutated";
+    (rawTransaction.nested as { keep: boolean }).keep = false;
+    expect(rawRecord.memo).toBe("spices");
+    expect(rawRecord.nested).toEqual({ keep: true });
+  });
+});

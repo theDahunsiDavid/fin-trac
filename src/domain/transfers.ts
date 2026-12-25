@@ -314,7 +314,33 @@ export function validateTransfer(
   if (!recordedAt.ok) issues.push(...recordedAt.issues);
 
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
-  return { ok: true, value: value as unknown as Transfer };
+  const transfer = value as unknown as Transfer;
+  return {
+    ok: true,
+    value: {
+      id: transfer.id,
+      fromAccountId: transfer.fromAccountId,
+      toAccountId: transfer.toAccountId,
+      sourceAmount: { ...transfer.sourceAmount },
+      destinationAmount: { ...transfer.destinationAmount },
+      ...(transfer.exchangeRate === undefined
+        ? {}
+        : { exchangeRate: { ...transfer.exchangeRate } }),
+      ...(transfer.rounding === undefined
+        ? {}
+        : { rounding: transfer.rounding }),
+      effectiveDate: transfer.effectiveDate,
+      ...(transfer.occurredAt === undefined
+        ? {}
+        : { occurredAt: transfer.occurredAt }),
+      ...(transfer.postingDate === undefined
+        ? {}
+        : { postingDate: transfer.postingDate }),
+      description: transfer.description,
+      createdBy: transfer.createdBy,
+      recordedAt: transfer.recordedAt,
+    },
+  };
 }
 
 export interface CreateTransferInput {
@@ -491,7 +517,28 @@ function validateTransferReplacement(
   }
   void transfer;
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
-  return { ok: true, value: value as unknown as TransferReplacement };
+  const replacement = value as unknown as TransferReplacement;
+  return {
+    ok: true,
+    value: {
+      sourceAmount: { ...replacement.sourceAmount },
+      destinationAmount: { ...replacement.destinationAmount },
+      ...(replacement.exchangeRate === undefined
+        ? {}
+        : { exchangeRate: { ...replacement.exchangeRate } }),
+      ...(replacement.rounding === undefined
+        ? {}
+        : { rounding: replacement.rounding }),
+      effectiveDate: replacement.effectiveDate,
+      ...(replacement.occurredAt === undefined
+        ? {}
+        : { occurredAt: replacement.occurredAt }),
+      ...(replacement.postingDate === undefined
+        ? {}
+        : { postingDate: replacement.postingDate }),
+      description: replacement.description,
+    },
+  };
 }
 
 function validateTransferCorrectionShape(

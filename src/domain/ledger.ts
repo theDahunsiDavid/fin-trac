@@ -144,6 +144,37 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+function clonePlain<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => clonePlain(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+      result[key] = clonePlain(nested);
+    }
+    return result as T;
+  }
+  return value;
+}
+
+function cloneAllocation(allocation: ReceiptAllocation): ReceiptAllocation {
+  return {
+    id: allocation.id,
+    entryId: allocation.entryId,
+    categoryId: allocation.categoryId,
+    amount: { ...allocation.amount },
+    ...(allocation.description === undefined
+      ? {}
+      : { description: allocation.description }),
+    ...(allocation.tags === undefined ? {} : { tags: [...allocation.tags] }),
+  };
+}
+
+function cloneEntry(entry: LedgerEntry): LedgerEntry {
+  return clonePlain(entry);
+}
+
 function validateIdValue(
   value: unknown,
   path: string,
@@ -337,7 +368,7 @@ function validateAllocationShape(
   }
   validateTagsValue(value.tags, `${path}.tags`, issues);
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
-  return { ok: true, value: value as unknown as ReceiptAllocation };
+  return { ok: true, value: cloneAllocation(value as unknown as ReceiptAllocation) };
 }
 
 export function validateLedgerEntry(
@@ -551,7 +582,7 @@ export function validateLedgerEntry(
   }
 
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
-  return { ok: true, value: value as unknown as LedgerEntry };
+  return { ok: true, value: cloneEntry(value as unknown as LedgerEntry) };
 }
 
 function validateEntryCollection(
@@ -698,7 +729,7 @@ function validateReplacement(
     }
   }
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
-  return { ok: true, value: value as unknown as EntryReplacement };
+  return { ok: true, value: clonePlain(value as unknown as EntryReplacement) };
 }
 
 function validateCorrectionShape(
@@ -940,11 +971,15 @@ export function foldEntryCorrections(
       continue;
     }
     effective.push({
-      ...effectiveFieldsFromEntry(entry),
+      id: entry.id,
+      accountId: entry.accountId,
+      kind: entry.kind,
+      direction: entry.direction,
       amount: {
         currency: replacement.amount.currency,
         minorUnits: replacement.amount.minorUnits,
       },
+      reversed: false,
       effectiveDate: replacement.effectiveDate,
       ...(replacement.occurredAt === undefined
         ? {}
@@ -966,7 +1001,20 @@ export function foldEntryCorrections(
       allocations:
         replacement.allocations === undefined
           ? []
-          : replacement.allocations.map((allocation) => ({ ...allocation })),
+          : replacement.allocations.map(cloneAllocation),
+      ...(entry.transferId === undefined
+        ? {}
+        : { transferId: entry.transferId }),
+      ...(entry.transferLeg === undefined
+        ? {}
+        : { transferLeg: entry.transferLeg }),
+      ...(entry.refundOfEntryId === undefined
+        ? {}
+        : { refundOfEntryId: entry.refundOfEntryId }),
+      ...(entry.linkedTransferId === undefined
+        ? {}
+        : { linkedTransferId: entry.linkedTransferId }),
+      sourceEntry: entry,
     });
   }
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
@@ -987,11 +1035,32 @@ function resolveEffectiveAllocations(
       issues.push(...valid.issues);
       return;
     }
-    if (!entriesById.has(valid.value.entryId)) {
+    const target = entriesById.get(valid.value.entryId);
+    if (!target) {
       issues.push(
         makeIssue(
           "missing-allocation-target",
           `Allocation target "${valid.value.entryId}" does not exist.`,
+          `allocations[${index}].entryId`,
+        ),
+      );
+      return;
+    }
+    if (target.kind !== "expense" && target.kind !== "refund") {
+      issues.push(
+        makeIssue(
+          "invalid-allocation-target",
+          "Allocations can only target expense or refund entries.",
+          `allocations[${index}].entryId`,
+        ),
+      );
+      return;
+    }
+    if (target.reversed) {
+      issues.push(
+        makeIssue(
+          "invalid-allocation-target",
+          "Allocations cannot target reversed entries.",
           `allocations[${index}].entryId`,
         ),
       );
@@ -1003,12 +1072,12 @@ function resolveEffectiveAllocations(
   const resolved: ReceiptAllocation[] = [];
   for (const entry of entries) {
     if (entry.allocations !== undefined) {
-      resolved.push(...entry.allocations.map((allocation) => ({ ...allocation })));
+      resolved.push(...entry.allocations.map(cloneAllocation));
     } else {
       resolved.push(
         ...validatedOriginals
           .filter((allocation) => allocation.entryId === entry.id)
-          .map((allocation) => ({ ...allocation })),
+          .map(cloneAllocation),
       );
     }
   }
@@ -1213,6 +1282,21 @@ export function validateEffectiveLedger(
       );
       return;
     }
+    if (
+      context?.categories &&
+      !context.categories.some(
+        (category) => category.id === valid.value.categoryId,
+      )
+    ) {
+      issues.push(
+        makeIssue(
+          "missing-category",
+          `Allocation category "${valid.value.categoryId}" does not exist.`,
+          `allocations[${index}].categoryId`,
+        ),
+      );
+      return;
+    }
     const previous = totalsByEntry.get(target.id) ?? 0n;
     totalsByEntry.set(target.id, previous + BigInt(valid.value.amount.minorUnits));
   });
@@ -1238,9 +1322,9 @@ export function validateEffectiveLedger(
   const entries = [...input.entries].sort((a, b) =>
     a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
   );
-  const allocations = [...resolved].sort((a, b) =>
-    a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
-  );
+  const allocations = [...resolved]
+    .map(cloneAllocation)
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return { ok: true, value: { entries, allocations } };
 }
 

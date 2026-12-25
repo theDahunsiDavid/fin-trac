@@ -35,6 +35,14 @@ const transferLeg: LedgerEntry = {
   transferLeg: "source",
 };
 
+const transferDestinationLeg: LedgerEntry = {
+  ...transferLeg,
+  id: "leg-2",
+  accountId: "acct-2",
+  direction: "inflow",
+  transferLeg: "destination",
+};
+
 function movement(
   id: string,
   kind: "contribution" | "withdrawal",
@@ -182,12 +190,18 @@ describe("goal progress", () => {
     const linkedByTransfer = computeGoalProgress({
       goal,
       movements: [movement("m1", "contribution", "1000", { linkedTransferId: "t1" })],
-      entries: [transferLeg],
+      entries: [transferLeg, transferDestinationLeg],
     });
     expect(linkedByTransfer.ok).toBe(true);
     if (linkedByTransfer.ok) {
       expect(linkedByTransfer.value.progressMinorUnits).toBe("1000");
     }
+    const reversedEntries = computeGoalProgress({
+      goal,
+      movements: [movement("m1", "contribution", "1000", { linkedTransferId: "t1" })],
+      entries: [transferDestinationLeg, transferLeg],
+    });
+    expect(reversedEntries).toEqual(linkedByTransfer);
 
     const duplicateTransferLink = computeGoalProgress({
       goal,
@@ -195,7 +209,7 @@ describe("goal progress", () => {
         movement("m1", "contribution", "1000", { linkedTransferId: "t1" }),
         movement("m2", "contribution", "500", { linkedTransferId: "t1" }),
       ],
-      entries: [transferLeg],
+      entries: [transferLeg, transferDestinationLeg],
     });
     expect(duplicateTransferLink.ok).toBe(false);
     if (!duplicateTransferLink.ok) {
@@ -255,5 +269,59 @@ describe("goal progress", () => {
       expect(codes).toContain("currency-mismatch");
       expect(codes).toContain("missing-goal-link");
     }
+  });
+});
+
+
+describe("goal transfer link validation", () => {
+  it("rejects missing and malformed transfer groups while accepting a coherent two-leg group", () => {
+    const missing = computeGoalProgress({
+      goal,
+      movements: [movement("m1", "contribution", "1000", { linkedTransferId: "missing-transfer" })],
+      entries: [transferLeg, transferDestinationLeg],
+    });
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) {
+      expect(missing.issues.some((issue) => issue.code === "missing-goal-transfer")).toBe(
+        true,
+      );
+    }
+
+    const oneLeg = computeGoalProgress({
+      goal,
+      movements: [movement("m1", "contribution", "1000", { linkedTransferId: "t1" })],
+      entries: [transferLeg],
+    });
+    expect(oneLeg.ok).toBe(false);
+    if (!oneLeg.ok) {
+      expect(
+        oneLeg.issues.some((issue) => issue.code === "invalid-goal-transfer-group"),
+      ).toBe(true);
+    }
+
+    const duplicateSourceLeg = {
+      ...transferLeg,
+      id: "leg-3",
+    };
+    const duplicateGroup = computeGoalProgress({
+      goal,
+      movements: [movement("m1", "contribution", "1000", { linkedTransferId: "t1" })],
+      entries: [transferLeg, duplicateSourceLeg],
+    });
+    expect(duplicateGroup.ok).toBe(false);
+    if (!duplicateGroup.ok) {
+      expect(
+        duplicateGroup.issues.some(
+          (issue) => issue.code === "invalid-goal-transfer-group",
+        ),
+      ).toBe(true);
+    }
+
+    const coherent = computeGoalProgress({
+      goal,
+      movements: [movement("m1", "contribution", "1000", { linkedTransferId: "t1" })],
+      entries: [transferLeg, transferDestinationLeg],
+    });
+    expect(coherent.ok).toBe(true);
   });
 });

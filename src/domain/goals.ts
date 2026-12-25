@@ -8,7 +8,7 @@ import {
   type CurrencyCode,
   type Money,
 } from "./money";
-import type { LedgerEntry } from "./ledger";
+import { validateLedgerEntry, type LedgerEntry } from "./ledger";
 import { makeIssue, sortIssues, type DomainIssue, type DomainResult } from "./result";
 
 export type GoalStatus = "active" | "completed" | "archived";
@@ -273,6 +273,50 @@ export function computeGoalProgress(
             `movements[${index}].linkedEntryId`,
           ),
         );
+      }
+    }
+    if (movement.linkedTransferId !== undefined) {
+      const transferId = movement.linkedTransferId;
+      const legs = input.entries.filter(
+        (entry) => entry.kind === "transfer" && entry.transferId === transferId,
+      );
+      if (legs.length === 0) {
+        issues.push(
+          makeIssue(
+            "missing-goal-transfer",
+            `Linked transfer group "${transferId}" does not exist.`,
+            `movements[${index}].linkedTransferId`,
+          ),
+        );
+      } else if (legs.length !== 2) {
+        issues.push(
+          makeIssue(
+            "invalid-goal-transfer-group",
+            `Linked transfer group "${transferId}" must have exactly two coherent legs.`,
+            `movements[${index}].linkedTransferId`,
+          ),
+        );
+      } else {
+        const source = legs.find((leg) => leg.transferLeg === "source");
+        const destination = legs.find((leg) => leg.transferLeg === "destination");
+        const groupCoherent =
+          source !== undefined &&
+          destination !== undefined &&
+          source.id !== destination.id &&
+          source.direction === "outflow" &&
+          destination.direction === "inflow" &&
+          source.accountId !== destination.accountId &&
+          validateLedgerEntry(source).ok &&
+          validateLedgerEntry(destination).ok;
+        if (!groupCoherent) {
+          issues.push(
+            makeIssue(
+              "invalid-goal-transfer-group",
+              `Linked transfer group "${transferId}" must have one source outflow and one destination inflow leg.`,
+              `movements[${index}].linkedTransferId`,
+            ),
+          );
+        }
       }
     }
     const linkKey =

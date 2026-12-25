@@ -491,3 +491,74 @@ describe("transfer correction folding", () => {
   });
 });
 
+
+describe("transfer immutability hardening", () => {
+  it("does not alias caller-owned amounts or exchange rate in created transfer output", () => {
+    const sourceAmount = { currency: "USD", minorUnits: "10000" };
+    const destinationAmount = { currency: "NGN", minorUnits: "145000" };
+    const exchangeRate = { ...usdToNgnRate };
+    const created = createTransfer(
+      {
+        id: "t-cross",
+        sourceEntryId: "leg-usd",
+        destinationEntryId: "leg-ngn",
+        fromAccountId: "acct-usd",
+        toAccountId: "acct-ngn",
+        sourceAmount,
+        destinationAmount,
+        exchangeRate,
+        rounding: "half-up",
+        effectiveDate: "2025-01-10",
+        description: "Fund NGN",
+        createdBy: "u1",
+        recordedAt: "2025-01-10T10:00:00Z",
+      },
+      accounts,
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    (sourceAmount as { minorUnits: string }).minorUnits = "1";
+    (destinationAmount as { minorUnits: string }).minorUnits = "2";
+    exchangeRate.rate = "999";
+
+    expect(created.value.transfer.sourceAmount.minorUnits).toBe("10000");
+    expect(created.value.transfer.destinationAmount.minorUnits).toBe("145000");
+    expect(created.value.transfer.exchangeRate?.rate).toBe("150.0");
+    expect(created.value.entries[0].amount.minorUnits).toBe("10000");
+    expect(created.value.entries[1].amount.minorUnits).toBe("145000");
+
+    const sourceLeg = created.value.entries[0];
+    const destinationLeg = created.value.entries[1];
+    expect(sourceLeg.provenance).not.toBe(destinationLeg.provenance);
+    (sourceLeg.amount as { minorUnits: string }).minorUnits = "8888";
+    expect(created.value.transfer.sourceAmount.minorUnits).toBe("10000");
+    expect(destinationLeg.amount.minorUnits).toBe("145000");
+  });
+
+  it("reports specific validation issues for invalid transfers", () => {
+    const mismatched = validateTransfer(
+      sameCurrencyTransfer({
+        destinationAmount: { currency: "NGN", minorUnits: "29999" },
+      }),
+      accounts,
+    );
+    expect(mismatched.ok).toBe(false);
+    if (!mismatched.ok) {
+      expect(
+        mismatched.issues.some((issue) => issue.code === "transfer-amount-mismatch"),
+      ).toBe(true);
+    }
+
+    const missingRate = validateTransfer(
+      crossCurrencyTransfer({ exchangeRate: undefined }),
+      accounts,
+    );
+    expect(missingRate.ok).toBe(false);
+    if (!missingRate.ok) {
+      expect(missingRate.issues.some((issue) => issue.code === "missing-exchange-rate")).toBe(
+        true,
+      );
+    }
+  });
+});

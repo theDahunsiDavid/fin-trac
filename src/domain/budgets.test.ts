@@ -396,3 +396,155 @@ describe("budget status", () => {
     }
   });
 });
+
+
+describe("budget regression hardening", () => {
+  it("uses the original expense category for an unclassified unsplit refund", () => {
+    const entries: LedgerEntry[] = [
+      entry("food-1", {
+        amount: { currency: "NGN", minorUnits: "1000" },
+        categoryId: "cat-food",
+      }),
+      entry("refund-1", {
+        kind: "refund",
+        direction: "inflow",
+        amount: { currency: "NGN", minorUnits: "200" },
+        refundOfEntryId: "food-1",
+      }),
+    ];
+    const result = computeBudgetStatus({
+      budget: categoryBudget("cat-food"),
+      entries,
+      accounts,
+      categories,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value).toMatchObject({
+        consumedMinorUnits: "800",
+        remainingMinorUnits: "99200",
+        complete: true,
+        warnings: [],
+      });
+    }
+  });
+
+  it("stops counting an expense in a category budget after a replacement removes its category", () => {
+    const original = entry("e1", {
+      amount: { currency: "NGN", minorUnits: "5000" },
+      categoryId: "cat-food",
+    });
+    const correction: EntryCorrection = {
+      kind: "replace",
+      id: "c1",
+      targetEntryId: "e1",
+      recordedAt: createdAt,
+      createdBy: "u1",
+      replacement: {
+        amount: { currency: "NGN", minorUnits: "5000" },
+        effectiveDate: "2025-01-10",
+        description: "Uncategorized",
+      },
+    };
+    const categoryResult = computeBudgetStatus({
+      budget: categoryBudget("cat-food"),
+      entries: [original],
+      corrections: [correction],
+      accounts,
+      categories,
+    });
+    expect(categoryResult.ok).toBe(true);
+    if (categoryResult.ok) {
+      expect(categoryResult.value.consumedMinorUnits).toBe("0");
+      expect(categoryResult.value.complete).toBe(true);
+    }
+
+    const overallResult = computeBudgetStatus({
+      budget: overallBudget(),
+      entries: [original],
+      corrections: [correction],
+      accounts,
+      categories,
+    });
+    expect(overallResult.ok).toBe(true);
+    if (overallResult.ok) {
+      expect(overallResult.value.consumedMinorUnits).toBe("5000");
+    }
+  });
+
+  it("respects inclusive month start and end with exclusive next-month boundary", () => {
+    const entries: LedgerEntry[] = [
+      entry("dec", { effectiveDate: "2024-12-31", amount: { currency: "NGN", minorUnits: "1000" } }),
+      entry("jan-start", { effectiveDate: "2025-01-01", amount: { currency: "NGN", minorUnits: "2000" } }),
+      entry("jan-end", { effectiveDate: "2025-01-31", amount: { currency: "NGN", minorUnits: "3000" } }),
+      entry("feb", { effectiveDate: "2025-02-01", amount: { currency: "NGN", minorUnits: "4000" } }),
+    ];
+    const result = computeBudgetStatus({
+      budget: overallBudget(),
+      entries,
+      accounts,
+      categories,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.consumedMinorUnits).toBe("5000");
+    }
+  });
+
+  it("includes offending currencies when a split refund is also foreign-currency data", () => {
+    const entries: LedgerEntry[] = [
+      entry("usd-split", {
+        accountId: "acct-usd",
+        amount: { currency: "USD", minorUnits: "1000" },
+        categoryId: "cat-food",
+      }),
+      entry("usd-refund", {
+        accountId: "acct-usd",
+        kind: "refund",
+        direction: "inflow",
+        amount: { currency: "USD", minorUnits: "200" },
+        refundOfEntryId: "usd-split",
+      }),
+    ];
+    const allocations: ReceiptAllocation[] = [
+      {
+        id: "a1",
+        entryId: "usd-split",
+        categoryId: "cat-food",
+        amount: { currency: "USD", minorUnits: "600" },
+      },
+      {
+        id: "a2",
+        entryId: "usd-split",
+        categoryId: "cat-transport",
+        amount: { currency: "USD", minorUnits: "400" },
+      },
+    ];
+    const result = computeBudgetStatus({
+      budget: categoryBudget("cat-food"),
+      entries,
+      allocations,
+      accounts,
+      categories,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value).toMatchObject({
+      consumedMinorUnits: null,
+      remainingMinorUnits: null,
+      overBudget: null,
+      complete: false,
+    });
+    const incomplete = result.value.warnings.find(
+      (warning) => warning.code === "incomplete-split-refund",
+    );
+    expect(incomplete).toMatchObject({
+      entryId: "usd-refund",
+      currencies: ["USD"],
+    });
+    const incompatible = result.value.warnings.find(
+      (warning) => warning.code === "incompatible-currency",
+    );
+    expect(incompatible).toMatchObject({ currencies: ["USD"] });
+  });
+});

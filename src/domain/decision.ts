@@ -504,7 +504,12 @@ export function createDecisionContextSnapshot(
       `context.obligations[${index}]`,
     );
     if (!valid.ok) issues.push(...valid.issues);
-    else obligations.push(valid.value);
+    else {
+      obligations.push({
+        ...valid.value,
+        amount: { ...valid.value.amount },
+      });
+    }
   });
   obligations.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
@@ -515,7 +520,12 @@ export function createDecisionContextSnapshot(
       `context.expectedIncome[${index}]`,
     );
     if (!valid.ok) issues.push(...valid.issues);
-    else expectedIncome.push(valid.value);
+    else {
+      expectedIncome.push({
+        ...valid.value,
+        amount: { ...valid.value.amount },
+      });
+    }
   });
   expectedIncome.sort((a, b) => {
     if (a.expectedDate !== b.expectedDate) return a.expectedDate < b.expectedDate ? -1 : 1;
@@ -624,7 +634,7 @@ export function createDecisionContextSnapshot(
   (value.exchangeRates as unknown[]).forEach((item, index) => {
     const valid = validateExchangeRate(item, `context.exchangeRates[${index}]`);
     if (!valid.ok) issues.push(...valid.issues);
-    else exchangeRates.push(valid.value);
+    else exchangeRates.push({ ...valid.value });
   });
   exchangeRates.sort((a, b) => {
     if (a.baseCurrency !== b.baseCurrency) return a.baseCurrency < b.baseCurrency ? -1 : 1;

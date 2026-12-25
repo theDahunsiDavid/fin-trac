@@ -356,3 +356,50 @@ describe("share creation and revocation", () => {
     ).toBe(false);
   });
 });
+
+describe("access regression hardening", () => {
+  it("shows personal categories and payees even when the actor has no owned accounts", () => {
+    const ctx = context("alice", { accounts: [], shares: [] });
+    expect(visibleAccounts(ctx, { kind: "personal" })).toEqual([]);
+    expect(visibleCategories(ctx, { kind: "personal" })).toEqual([
+      categories[1],
+      categories[0],
+    ]);
+    expect(visiblePayees(ctx, { kind: "personal" })).toEqual([payees[0]]);
+    expect(
+      visibleCategories(ctx, { kind: "workspace", workspaceId: "workspace-1" }),
+    ).toEqual([]);
+  });
+
+  it("denies access for malformed active memberships and malformed shares", () => {
+    const malformedMembership = {
+      ...membership("m-2", "workspace-1", "bob", "member", "active"),
+      revokedAt: createdAt,
+    };
+    const malformedShare = {
+      ...share("share-1", "account-a", "workspace-1", "alice"),
+      sharedAt: "not-a-timestamp",
+    };
+    const ctx = context("bob", {
+      memberships: [
+        membership("m-1", "workspace-1", "alice", "owner"),
+        malformedMembership,
+      ],
+      shares: [malformedShare],
+    });
+    expect(resolveAccountAccess(ctx, "account-a")).toBe("none");
+    expect(
+      visibleAccounts(ctx, { kind: "workspace", workspaceId: "workspace-1" }),
+    ).toEqual([]);
+
+    const malformedOwner = context("alice", {
+      memberships: [
+        {
+          ...membership("m-1", "workspace-1", "alice", "owner", "active"),
+          revokedAt: createdAt,
+        },
+      ],
+    });
+    expect(canAdministerWorkspace(malformedOwner, "workspace-1")).toBe(false);
+  });
+});

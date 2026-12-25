@@ -326,9 +326,22 @@ describe("receipt allocations", () => {
     const target = expense("e1", "1000");
     const good = allocation("a1", "e1", "cat-food", "1000");
 
-    expect(
-      foldLedger({ entries: [target], allocations: [good, good] }, context()).ok,
-    ).toBe(false);
+    const duplicateIds = foldLedger(
+      {
+        entries: [target],
+        allocations: [
+          allocation("dup-id", "e1", "cat-food", "500"),
+          allocation("dup-id", "e1", "cat-transport", "500"),
+        ],
+      },
+      context(),
+    );
+    expect(duplicateIds.ok).toBe(false);
+    if (!duplicateIds.ok) {
+      const codes = duplicateIds.issues.map((issue) => issue.code);
+      expect(codes).toContain("duplicate-allocation-id");
+      expect(codes).not.toContain("allocation-sum-mismatch");
+    }
 
     expect(
       foldLedger(
@@ -362,6 +375,48 @@ describe("receipt allocations", () => {
         context(),
       ).ok,
     ).toBe(false);
+  });
+
+  it("validates allocation category IDs against supplied category context and rejects reversed targets", () => {
+    const target = expense("e1", "1000");
+    const missingCategory = foldLedger(
+      {
+        entries: [target],
+        allocations: [allocation("a1", "e1", "cat-missing", "1000")],
+      },
+      context(),
+    );
+    expect(missingCategory.ok).toBe(false);
+    if (!missingCategory.ok) {
+      expect(
+        missingCategory.issues.some((issue) => issue.code === "missing-category"),
+      ).toBe(true);
+    }
+
+    const reversedTarget = foldLedger(
+      {
+        entries: [target],
+        allocations: [allocation("a1", "e1", "cat-food", "1000")],
+        corrections: [
+          {
+            kind: "reverse",
+            id: "c1",
+            targetEntryId: "e1",
+            recordedAt,
+            createdBy: "u1",
+          },
+        ],
+      },
+      context(),
+    );
+    expect(reversedTarget.ok).toBe(false);
+    if (!reversedTarget.ok) {
+      expect(
+        reversedTarget.issues.some(
+          (issue) => issue.code === "invalid-allocation-target",
+        ),
+      ).toBe(true);
+    }
   });
 
   it("allows split refunds that sum exactly", () => {
@@ -410,6 +465,49 @@ describe("entry corrections", () => {
       });
     }
     expect(original).toEqual(originalSnapshot);
+  });
+
+  it("clears omitted optional fields on full replacement", () => {
+    const original = expense("e1", "1000", {
+      categoryId: "cat-food",
+      payeeId: "payee-1",
+      tags: ["before"],
+      occurredAt: "2025-01-10T10:00:00Z",
+      postingDate: "2025-01-11",
+      timezone: "Africa/Lagos",
+    });
+    const correction: EntryCorrection = {
+      kind: "replace",
+      id: "c1",
+      targetEntryId: "e1",
+      recordedAt,
+      createdBy: "u1",
+      replacement: {
+        amount: { currency: "NGN", minorUnits: "1500" },
+        effectiveDate: "2025-01-12",
+        description: "Cleared optionals",
+      },
+    };
+    const result = foldLedger(
+      { entries: [original], corrections: [correction] },
+      context(),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const effective = result.value.entries[0];
+    expect(effective).toMatchObject({
+      id: "e1",
+      amount: { currency: "NGN", minorUnits: "1500" },
+      effectiveDate: "2025-01-12",
+      description: "Cleared optionals",
+    });
+    expect(effective).not.toHaveProperty("categoryId");
+    expect(effective).not.toHaveProperty("payeeId");
+    expect(effective).not.toHaveProperty("tags");
+    expect(effective).not.toHaveProperty("occurredAt");
+    expect(effective).not.toHaveProperty("postingDate");
+    expect(effective).not.toHaveProperty("timezone");
+    expect(original.categoryId).toBe("cat-food");
   });
 
   it("replaces allocation sets completely or clears them when omitted", () => {
@@ -757,5 +855,53 @@ describe("refund rules", () => {
       context(),
     );
     expect(reversed.ok).toBe(true);
+  });
+});
+
+
+describe("folded ledger immutability", () => {
+  it("does not alias caller-owned entries or allocations after folding", () => {
+    const original = expense("e1", "1000", {
+      categoryId: "cat-food",
+      tags: ["original"],
+    });
+    const originalSnapshot = structuredClone(original);
+    const alloc = allocation("a1", "e1", "cat-food", "1000");
+    const result = foldLedger(
+      { entries: [original], allocations: [alloc] },
+      context(),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    original.tags?.push("mutated");
+    (original.amount as { minorUnits: string }).minorUnits = "9999";
+    (alloc.amount as { minorUnits: string }).minorUnits = "1";
+
+    const effective = result.value.entries[0];
+    expect(effective.amount.minorUnits).toBe("1000");
+    expect(effective.tags).toEqual(["original"]);
+    expect(effective.sourceEntry.amount.minorUnits).toBe("1000");
+    expect(effective.sourceEntry.tags).toEqual(["original"]);
+    expect(result.value.allocations[0].amount.minorUnits).toBe("1000");
+
+    (result.value.allocations[0].amount as { minorUnits: string }).minorUnits =
+      "8888";
+    expect(alloc.amount.minorUnits).toBe("1");
+    expect(originalSnapshot.amount.minorUnits).toBe("1000");
+  });
+
+  it("isolates refund currency mismatches without account mismatches", () => {
+    const original = expense("e1", "1000");
+    const usdRefund = refund("r1", "100", "e1", {
+      amount: { currency: "USD", minorUnits: "100" },
+    });
+    const result = foldLedger({ entries: [original, usdRefund] });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      const codes = result.issues.map((issue) => issue.code);
+      expect(codes).toContain("refund-currency-mismatch");
+      expect(codes).not.toContain("refund-account-mismatch");
+    }
   });
 });

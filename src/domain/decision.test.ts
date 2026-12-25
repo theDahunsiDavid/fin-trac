@@ -410,3 +410,32 @@ describe("decision reviews and outcomes", () => {
     ).toBe(false);
   });
 });
+
+describe("decision snapshot immutability hardening", () => {
+  it("does not alias caller-owned obligations, expected income, or exchange rates", () => {
+    const input = snapshotInput();
+    const result = createDecisionContextSnapshot(input);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const obligationsInput = input.obligations as {
+      amount: { minorUnits: string };
+    }[];
+    const expectedInput = input.expectedIncome as {
+      amount: { minorUnits: string };
+    }[];
+    const ratesInput = input.exchangeRates as { rate: string }[];
+    obligationsInput[0].amount.minorUnits = "1";
+    expectedInput[0].amount.minorUnits = "2";
+    ratesInput[0].rate = "999";
+
+    expect(
+      result.value.obligations.find((item) => item.id === "obl-2")?.amount.minorUnits,
+    ).toBe("150000");
+    expect(
+      result.value.expectedIncome.find((item) => item.id === "inc-2")?.amount
+        .minorUnits,
+    ).toBe("500000");
+    expect(result.value.exchangeRates[0].rate).toBe("150.0");
+  });
+});

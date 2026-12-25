@@ -438,3 +438,251 @@ describe("observation promotion", () => {
     expect(sharedRead.ok).toBe(false);
   });
 });
+
+describe("ingestion regression hardening", () => {
+  it("rejects actor/access mismatches before reconciliation or candidate exposure", () => {
+    const accountsWithSecond = [
+      ...accounts,
+      {
+        id: "acct-u1b",
+        ownerUserId: "u1",
+        name: "U1 Second",
+        kind: "bank" as const,
+        currency: "NGN" as const,
+        status: "active" as const,
+        createdAt,
+      },
+    ];
+    const leakedCandidate = existingImportedEntry(
+      "e-leak",
+      {
+        kind: "import",
+        sourceDocumentId: "doc-other",
+        observationId: "obs-old",
+        sourceRecordId: "rec-old",
+        provider: "other-bank",
+        externalTransactionId: "other-ext",
+      },
+      { effectiveDate: "2025-01-01" },
+    );
+    const mismatched = reconcileObservations({
+      observations: [
+        observation("obs-mismatch", {
+          ownerUserId: "u2",
+          accountId: "acct-u1",
+        }),
+      ],
+      existingEntries: [leakedCandidate],
+      existingSourceDocuments: documents,
+      actorUserId: "u2",
+      access: { ...access, actorUserId: "u1", accounts: accountsWithSecond },
+    });
+    expect(mismatched.ok).toBe(false);
+    if (!mismatched.ok) {
+      expect(
+        mismatched.issues.some((issue) => issue.code === "access-actor-mismatch"),
+      ).toBe(true);
+    }
+
+    const promoteMismatched = promoteObservation({
+      observation: observation("obs-mismatch", {
+        ownerUserId: "u2",
+        accountId: "acct-u1",
+      }),
+      entryId: "entry-mismatch",
+      actorUserId: "u2",
+      access: { ...access, actorUserId: "u1", accounts: accountsWithSecond },
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      recordedAt: createdAt,
+    });
+    expect(promoteMismatched.ok).toBe(false);
+    if (!promoteMismatched.ok) {
+      expect(
+        promoteMismatched.issues.some(
+          (issue) => issue.code === "access-actor-mismatch",
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("rejects direction mismatches instead of returning auto-promote", () => {
+    const result = reconcileObservations({
+      observations: [
+        observation("obs-income-outflow", {
+          proposedKind: "income",
+          direction: "outflow",
+        }),
+        observation("obs-expense-inflow", {
+          proposedKind: "expense",
+          direction: "inflow",
+          amount: { currency: "NGN", minorUnits: "2000" },
+        }),
+      ],
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.map((item) => [item.observationId, item.decision, item.reasons])).toEqual([
+        ["obs-expense-inflow", "review", ["direction-mismatch"]],
+        ["obs-income-outflow", "review", ["direction-mismatch"]],
+      ]);
+    }
+  });
+
+  it("validates source document existence, ownership, and account consistency", () => {
+    const otherOwnerDoc: SourceDocument = {
+      id: "doc-u2",
+      ownerUserId: "u2",
+      kind: "statement-csv",
+      receivedAt: createdAt,
+      createdAt,
+    };
+    const otherAccountDoc: SourceDocument = {
+      id: "doc-other-account",
+      ownerUserId: "u1",
+      kind: "statement-csv",
+      accountId: "acct-u2",
+      receivedAt: createdAt,
+      createdAt,
+    };
+    const docs = [...documents, otherOwnerDoc, otherAccountDoc];
+    const result = reconcileObservations({
+      observations: [
+        observation("obs-missing-doc", { sourceDocumentId: "missing-doc" }),
+        observation("obs-wrong-owner", { sourceDocumentId: "doc-u2" }),
+        observation("obs-wrong-account", {
+          sourceDocumentId: "doc-other-account",
+          amount: { currency: "NGN", minorUnits: "3000" },
+        }),
+      ],
+      existingEntries: [],
+      existingSourceDocuments: docs,
+      actorUserId: "u1",
+      access,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.map((item) => [item.observationId, item.reasons])).toEqual([
+        ["obs-missing-doc", ["missing-source-document"]],
+        ["obs-wrong-account", ["source-document-account-mismatch"]],
+        ["obs-wrong-owner", ["source-document-owner-mismatch"]],
+      ]);
+    }
+
+    const promoteWithoutDoc = promoteObservation({
+      observation: observation("obs-no-doc", { sourceDocumentId: "missing-doc" }),
+      entryId: "entry-no-doc",
+      actorUserId: "u1",
+      access,
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      recordedAt: createdAt,
+    });
+    expect(promoteWithoutDoc.ok).toBe(false);
+  });
+
+  it("suppresses source-record duplicates across the owner's accounts and rejects promotion ID collisions", () => {
+    const accountB = {
+      id: "acct-u1b",
+      ownerUserId: "u1",
+      name: "U1 Second",
+      kind: "bank" as const,
+      currency: "NGN" as const,
+      status: "active" as const,
+      createdAt,
+    };
+    const existing = existingImportedEntry("e-imported", {
+      kind: "import",
+      sourceDocumentId: "doc-1",
+      observationId: "obs-old",
+      sourceRecordId: "rec-obs-a",
+      provider: "test-bank",
+      externalTransactionId: "ext-old",
+    });
+    const accessWithSecondAccount: AccessContext = {
+      ...access,
+      accounts: [...accounts, accountB],
+    };
+    const duplicateAcrossAccounts = reconcileObservations({
+      observations: [
+        observation("obs-a", { accountId: "acct-u1b" }),
+      ],
+      existingEntries: [existing],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access: accessWithSecondAccount,
+    });
+    expect(duplicateAcrossAccounts.ok).toBe(true);
+    if (duplicateAcrossAccounts.ok) {
+      expect(duplicateAcrossAccounts.value[0]).toMatchObject({
+        decision: "duplicate",
+        reasons: ["duplicate-source-record"],
+      });
+    }
+
+    const existingIdCollision: LedgerEntry = {
+      id: "entry-1",
+      accountId: "acct-u1",
+      kind: "income",
+      direction: "inflow",
+      amount: { currency: "NGN", minorUnits: "9999" },
+      effectiveDate: "2025-01-01",
+      description: "Existing ID holder",
+      recordedAt: createdAt,
+      createdBy: "u1",
+      provenance: { kind: "manual" },
+    };
+    const collision = promoteObservation({
+      observation: observation("obs-a"),
+      entryId: "entry-1",
+      actorUserId: "u1",
+      access,
+      existingEntries: [existingIdCollision],
+      existingSourceDocuments: documents,
+      recordedAt: createdAt,
+    });
+    expect(collision.ok).toBe(false);
+    if (!collision.ok) {
+      expect(collision.issues.some((issue) => issue.code === "duplicate-entry-id")).toBe(
+        true,
+      );
+    }
+  });
+});
+
+describe("ingestion promotion applicability hardening", () => {
+  it("routes account currency mismatches and missing categories to review", () => {
+    const result = reconcileObservations({
+      observations: [
+        observation("obs-usd-on-ngn", {
+          amount: { currency: "USD", minorUnits: "1000" },
+        }),
+        observation("obs-missing-category", {
+          categoryId: "cat-missing",
+          amount: { currency: "NGN", minorUnits: "2000" },
+        }),
+      ],
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access: {
+        ...access,
+        actorUserId: "u1",
+        categories: [
+          { id: "cat-food", ownerUserId: "u1", name: "Food" },
+        ],
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.map((item) => [item.observationId, item.reasons])).toEqual([
+        ["obs-missing-category", ["missing-category"]],
+        ["obs-usd-on-ngn", ["account-currency-mismatch"]],
+      ]);
+    }
+  });
+});

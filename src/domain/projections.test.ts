@@ -747,3 +747,45 @@ describe("ledger projections", () => {
     expect(folded.ok).toBe(true);
   });
 });
+
+describe("projection allocation conservative validation", () => {
+  it("rejects input allocations targeting transfer legs instead of discarding them", () => {
+    const created = createTransfer(
+      {
+        id: "t1",
+        sourceEntryId: "t1-src",
+        destinationEntryId: "t1-dest",
+        fromAccountId: "acct-a",
+        toAccountId: "acct-b",
+        sourceAmount: { currency: "NGN", minorUnits: "30000" },
+        destinationAmount: { currency: "NGN", minorUnits: "30000" },
+        effectiveDate: "2025-01-10",
+        description: "Transfer",
+        createdBy: "u1",
+        recordedAt: "2025-01-10T10:00:00Z",
+      },
+      accounts,
+    );
+    if (!created.ok) throw new Error("setup failed");
+    const result = projectLedger(
+      baseInput({
+        entries: [...created.value.entries],
+        transfers: [created.value.transfer],
+        allocations: [
+          {
+            id: "a1",
+            entryId: "t1-src",
+            categoryId: "cat-food",
+            amount: { currency: "NGN", minorUnits: "30000" },
+          },
+        ],
+      }),
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(
+        result.issues.some((issue) => issue.code === "invalid-allocation-target"),
+      ).toBe(true);
+    }
+  });
+});

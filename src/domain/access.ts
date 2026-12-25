@@ -5,6 +5,7 @@ import {
   validateCategory,
   validateFinancialAccount,
   validatePayee,
+  validateWorkspaceMembership,
   type AccountShare,
   type Category,
   type FinancialAccount,
@@ -42,6 +43,14 @@ function workspaceExists(ctx: AccessContext, workspaceId: string): boolean {
   return ctx.workspaces.some((workspace) => workspace.id === workspaceId);
 }
 
+function isActiveValidMembership(membership: WorkspaceMembership): boolean {
+  return (
+    membership.status === "active" &&
+    membership.revokedAt === undefined &&
+    validateWorkspaceMembership(membership).ok
+  );
+}
+
 function hasActiveMembership(
   ctx: AccessContext,
   workspaceId: string,
@@ -52,7 +61,7 @@ function hasActiveMembership(
     (membership) =>
       membership.workspaceId === workspaceId &&
       membership.userId === userId &&
-      membership.status === "active",
+      isActiveValidMembership(membership),
   );
 }
 
@@ -66,6 +75,7 @@ function isActiveValidShare(
     share.access === "read" &&
     share.revokedAt === undefined &&
     share.sharedByUserId === account.ownerUserId &&
+    validateAccountShare(share).ok &&
     workspaceExists(ctx, share.workspaceId)
   );
 }
@@ -157,7 +167,7 @@ export function canAdministerWorkspace(
       membership.workspaceId === workspaceId &&
       membership.userId === ctx.actorUserId &&
       membership.role === "owner" &&
-      membership.status === "active",
+      isActiveValidMembership(membership),
   );
 }
 
@@ -176,14 +186,20 @@ export function visibleCategories(
   ctx: AccessContext,
   view: AccessView,
 ): Category[] {
-  const owners = visibleCollectionOwners(ctx, view);
+  const owners =
+    view.kind === "personal"
+      ? new Set([ctx.actorUserId])
+      : visibleCollectionOwners(ctx, view);
   return (ctx.categories ?? [])
     .filter((category) => owners.has(category.ownerUserId))
     .sort(compareById);
 }
 
 export function visiblePayees(ctx: AccessContext, view: AccessView): Payee[] {
-  const owners = visibleCollectionOwners(ctx, view);
+  const owners =
+    view.kind === "personal"
+      ? new Set([ctx.actorUserId])
+      : visibleCollectionOwners(ctx, view);
   return (ctx.payees ?? [])
     .filter((payee) => owners.has(payee.ownerUserId))
     .sort(compareById);

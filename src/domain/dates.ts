@@ -165,6 +165,13 @@ export function monthRange(month: IsoMonth): Result<MonthRange> {
   if (!parsed.ok) return parsed;
   const year = Number(parsed.value.slice(0, 4));
   const monthNumber = Number(parsed.value.slice(5, 7));
+  if (monthNumber === 12 && year === 9999) {
+    return invalid(
+      "date-overflow",
+      "Month range exceeds the supported ISO date year 9999.",
+      "month",
+    );
+  }
   const start: IsoDate = `${pad(year, 4)}-${pad(monthNumber)}-01`;
   const nextYear = monthNumber === 12 ? year + 1 : year;
   const nextMonth = monthNumber === 12 ? 1 : monthNumber + 1;

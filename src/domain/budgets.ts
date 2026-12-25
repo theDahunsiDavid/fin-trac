@@ -227,16 +227,24 @@ export function computeBudgetStatus(
         (allocation) => allocation.categoryId === scopeCategoryId,
       );
       if (touchesScope) {
+        if (entryCurrency !== budgetCurrency) {
+          offendingCurrencies.add(entryCurrency);
+        }
         warnings.push({
           code: "incomplete-split-refund",
           message:
             "Refund of a split expense has no allocations and cannot be attributed to a category.",
           entryId: entry.id,
+          ...(entryCurrency !== budgetCurrency
+            ? { currencies: [entryCurrency] }
+            : {}),
         });
       }
       continue;
     }
-    if (entry.categoryId === scopeCategoryId) {
+    const attributionCategoryId =
+      entry.categoryId !== undefined ? entry.categoryId : original?.categoryId;
+    if (attributionCategoryId === scopeCategoryId) {
       if (entryCurrency !== budgetCurrency) offendingCurrencies.add(entryCurrency);
       else consumed -= entryAmount;
     }

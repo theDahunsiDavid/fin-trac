@@ -282,9 +282,7 @@ function hasSourceRecordDuplicate(
       entry.provenance.kind === "import" &&
       entry.provenance.sourceDocumentId === observation.sourceDocumentId &&
       entry.provenance.sourceRecordId === observation.sourceRecordId &&
-      entryOwner(entry, access) === observation.ownerUserId &&
-      (observation.accountId === undefined ||
-        entry.accountId === observation.accountId),
+      entryOwner(entry, access) === observation.ownerUserId,
   );
 }
 
@@ -325,8 +323,21 @@ function possibleMatches(
 export function reconcileObservations(
   input: ReconcileInput,
 ): DomainResult<ReconciliationDecision[]> {
+  if (input.access.actorUserId !== input.actorUserId) {
+    return {
+      ok: false,
+      issues: [
+        makeIssue(
+          "access-actor-mismatch",
+          "Access context actor must match actorUserId.",
+          "access.actorUserId",
+        ),
+      ],
+    };
+  }
   const issues: DomainIssue[] = [];
   const seenDocIds = new Set<string>();
+  const documentsById = new Map<string, SourceDocument>();
   input.existingSourceDocuments.forEach((document, index) => {
     const valid = validateSourceDocument(
       document,
@@ -346,6 +357,7 @@ export function reconcileObservations(
       );
     }
     seenDocIds.add(valid.value.id);
+    documentsById.set(valid.value.id, valid.value);
   });
   const seenEntryIds = new Set<string>();
   input.existingEntries.forEach((entry, index) => {
@@ -437,6 +449,38 @@ export function reconcileObservations(
       continue;
     }
 
+    const sourceDocument = documentsById.get(observation.sourceDocumentId);
+    if (!sourceDocument) {
+      decisions.push({
+        observationId: observation.id,
+        decision: "review",
+        reasons: ["missing-source-document"],
+        candidateEntryIds: [],
+      });
+      continue;
+    }
+    if (sourceDocument.ownerUserId !== observation.ownerUserId) {
+      decisions.push({
+        observationId: observation.id,
+        decision: "review",
+        reasons: ["source-document-owner-mismatch"],
+        candidateEntryIds: [],
+      });
+      continue;
+    }
+    if (
+      sourceDocument.accountId !== undefined &&
+      sourceDocument.accountId !== observation.accountId
+    ) {
+      decisions.push({
+        observationId: observation.id,
+        decision: "review",
+        reasons: ["source-document-account-mismatch"],
+        candidateEntryIds: [],
+      });
+      continue;
+    }
+
     const docRecordKey = `${observation.sourceDocumentId}\u0000${observation.sourceRecordId}`;
     const stableIdKey =
       observation.externalTransactionId === undefined
@@ -486,6 +530,47 @@ export function reconcileObservations(
         observationId: observation.id,
         decision: "review",
         reasons: [reason],
+        candidateEntryIds: [],
+      });
+      continue;
+    }
+    const expectedDirection =
+      observation.proposedKind === "income" ? "inflow" : "outflow";
+    if (observation.direction !== expectedDirection) {
+      decisions.push({
+        observationId: observation.id,
+        decision: "review",
+        reasons: ["direction-mismatch"],
+        candidateEntryIds: [],
+      });
+      continue;
+    }
+    const observationAccount = input.access.accounts.find(
+      (account) => account.id === observation.accountId,
+    );
+    if (
+      observationAccount !== undefined &&
+      observationAccount.currency !== observation.amount.currency
+    ) {
+      decisions.push({
+        observationId: observation.id,
+        decision: "review",
+        reasons: ["account-currency-mismatch"],
+        candidateEntryIds: [],
+      });
+      continue;
+    }
+    if (
+      observation.categoryId !== undefined &&
+      input.access.categories !== undefined &&
+      !input.access.categories.some(
+        (category) => category.id === observation.categoryId,
+      )
+    ) {
+      decisions.push({
+        observationId: observation.id,
+        decision: "review",
+        reasons: ["missing-category"],
         candidateEntryIds: [],
       });
       continue;
@@ -593,6 +678,18 @@ export function promoteObservation(
       issues: reasons.map((reason) =>
         makeIssue(reason, `Observation cannot be auto-promoted (${reason}).`, "observation"),
       ),
+    };
+  }
+  if (input.existingEntries.some((entry) => entry.id === input.entryId)) {
+    return {
+      ok: false,
+      issues: [
+        makeIssue(
+          "duplicate-entry-id",
+          `Entry ID "${input.entryId}" already exists.`,
+          "entry.id",
+        ),
+      ],
     };
   }
   const obs = observation.value;
