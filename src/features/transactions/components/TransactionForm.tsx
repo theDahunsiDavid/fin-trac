@@ -6,6 +6,10 @@ import {
 } from "../utils";
 import { formatCurrency } from "../../../services/utils/currencyUtils";
 import type { DebitFlightPayload } from "./FlyingBanknote";
+import {
+  DEFAULT_CATEGORY_NAME,
+  LEGACY_CATEGORIES,
+} from "../../../services/db/legacyCategories";
 
 /**
  * Renders a form for adding new financial transactions to the FinTrac app.
@@ -50,7 +54,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
     description: "",
     amount: "",
     type: initialType,
-    category: "Food",
+    category: DEFAULT_CATEGORY_NAME,
   });
   const submitButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -109,7 +113,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
       description: "",
       amount: "",
       type: initialType,
-      category: "Food",
+      category: DEFAULT_CATEGORY_NAME,
     });
 
     // Call completion callback if provided
@@ -192,14 +196,11 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
           appearance: "none",
         }}
       >
-        <option value="Food">Food</option>
-        <option value="Transport">Transport</option>
-        <option value="Entertainment">Entertainment</option>
-        <option value="Software Engineering">Software Engineering</option>
-        <option value="Hygiene">Hygiene</option>
-        <option value="Health">Health</option>
-        <option value="Car Fuel">Car Fuel</option>
-        <option value="Other">Other</option>
+        {LEGACY_CATEGORIES.map(({ name }) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
       </select>
       <button
         type="submit"

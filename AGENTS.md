@@ -13,7 +13,7 @@ Adhere strictly to the rules, patterns, and conventions outlined in this documen
 
 The accepted target architecture and first-release decisions are in `logs/rethink.md`, especially §§11–12. Where the legacy rules below conflict with that document, the accepted target takes precedence. The target is peeAcc: Vercel for the existing frontend origin, Supabase for authentication and canonical encrypted backend records, Dexie as an offline replica/outbox, E2EE designed from the first backend write, and Bedrock behind a controlled agent boundary.
 
-Until canonical migration begins, preserve the legacy `FinTracDB` version 1 schema, production origin, and `fintrac-legacy-backup` v1 input contract. The verified legacy backup/restore path must remain usable. Existing CouchDB synchronization is legacy and is to be retired, not extended.
+Until canonical migration begins, preserve the legacy `FinTracDB` version 1 schema, production origin, and `fintrac-legacy-backup` v1 input contract. The verified legacy backup/restore path must remain usable. Legacy CouchDB synchronization has been removed from the app and must not be reintroduced; it is retired, not extended.
 
 ## Technology Stack
 The project uses the following technologies. Do not introduce new libraries or frameworks without explict instruction.
@@ -21,7 +21,7 @@ The project uses the following technologies. Do not introduce new libraries or f
 - Frontend: React + Vite (no Create React App)
 - Styling: Tailwind CSS only
 - Charts: Recharts library
-- Current legacy storage: IndexedDB via Dexie.js; existing CouchDB sync is being retired
+- Current legacy storage: IndexedDB via Dexie.js (offline-only; legacy CouchDB sync removed)
 - Target backend: Supabase Auth/Postgres with client-side E2EE and a Dexie local replica/outbox
 - Deployment: Vercel for the frontend; server-side backend endpoints as planned
 - Agent provider: Amazon Bedrock through a controlled server-side integration
@@ -74,21 +74,21 @@ Follow this scalable React App structure:
       transactions/ # Transaction form, list, detail views
       dashboard/ # Charts & summary views
     services/ # App services layer
-      db/ # Dexie setup and schema definitions
-      sync/ # Custom CouchDB sync service and configuration
+      db/ # Dexie setup, schema definitions, canonical legacy category defaults
+      backup/ # Legacy backup export/restore format and service
       repos/ # Data repositories (CRUD operations) - Dexie implementations
-      utils/ # Date, currency, number, UUID helpers
-    hooks/ # Custom React hooks (useTransactions, useCouchDBSync)
+      utils/ # Date, currency, number, UUID, validation, persistent storage helpers
+    hooks/ # Shared custom hooks (useDateRangeFilter)
     test/ # Test utilities and setup
     App.tsx
     main.tsx
   ```
 
 ### Data Flow
-- **Legacy pattern**: UI -> Hooks -> Repositories -> Dexie DB + legacy CouchDB sync
+- **Legacy pattern**: UI -> Hooks -> Repositories -> Dexie DB (+ manual legacy backup export/restore)
 - **Target pattern**: UI -> Hooks -> Repositories -> Dexie replica/outbox -> authenticated encrypted backend sync
 - **Structure**: Feature-based organization with clear separation of concerns
-- **Storage**: Offline-capable local replica with a canonical encrypted Supabase backend
+- **Storage**: Current legacy app is offline-only IndexedDB/Dexie; target is an offline-capable local replica with a canonical encrypted Supabase backend
 - **System Boundary**: React PWA plus explicitly scoped backend services; no direct provider calls from components
 
 ### Naming Conventions
@@ -117,7 +117,7 @@ Follow this scalable React App structure:
 - **Target schema**: Define storage-independent canonical contracts before changing Dexie or backend tables
 - **Data validation**: Implement in repositories and validate again at trusted backend boundaries
 - **Error handling**: Always wrap DB operations in try-catch
-- **Sync operations**: Retire legacy CouchDB sync; route target synchronization through the replica/outbox service, never direct provider calls in components
+- **Sync operations**: Legacy CouchDB sync is removed and must not be reintroduced; route future target synchronization through the replica/outbox service, never direct provider calls in components
 
 ### Feature Module Pattern
 Each feature should contain:

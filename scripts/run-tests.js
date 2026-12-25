@@ -41,7 +41,6 @@ const TEST_CONFIG = {
     integration: ['src/test/**/*.test.{ts,tsx}'],
     utils: ['src/services/utils/**/*.test.{ts,tsx}'],
     repos: ['src/services/repos/**/*.test.{ts,tsx}'],
-    sync: ['src/services/sync/**/*.test.{ts,tsx}'],
     hooks: ['src/hooks/**/*.test.{ts,tsx}']
   },
 
@@ -265,7 +264,6 @@ Test Patterns:
   integration              Integration tests
   utils                    Utility function tests
   repos                    Repository tests
-  sync                     Sync service tests
   hooks                    React hook tests
 
 Examples:

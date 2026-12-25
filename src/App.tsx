@@ -8,246 +8,14 @@ import {
   SummaryCard,
   ChartCard,
   DateRangeSelector,
-  SyncButton,
 } from "./components";
 
-import SyncControls from "./components/SyncControls";
 import { BackupButton, BackupModal } from "./features/backup";
 import { useTransactions } from "./features/transactions/hooks/useTransactions";
 import type { Transaction } from "./features/transactions/types";
-import { syncConfig } from "./services/sync/SyncConfig";
 import { useDateRangeFilter } from "./hooks/useDateRangeFilter";
-import { CouchDBClient } from "./services/sync/CouchDBClient";
-import { SyncService } from "./services/sync/SyncService";
-import { useCouchDBSync } from "./hooks/useCouchDBSync";
 import { Toaster } from "sonner";
 import { scheduleDebitToast } from "./features/transactions/utils";
-
-/**
- * Debug Controls Component
- *
- * Wrapper component that groups all debug-related buttons and functionality.
- * Only visible in development mode to keep production builds clean.
- */
-function DebugControls() {
-  const [showDebug, setShowDebug] = useState(false);
-  const [networkTest, setNetworkTest] = useState<string>("");
-
-  // Get debug info function
-  const getDebugInfo = () => {
-    const config = syncConfig.getConfig();
-    const validation = config
-      ? syncConfig.validateConfig()
-      : { valid: false, errors: ["No config"] };
-
-    return {
-      env: {
-        VITE_SYNC_ENABLED: import.meta.env.VITE_SYNC_ENABLED,
-        VITE_COUCHDB_URL: import.meta.env.VITE_COUCHDB_URL,
-        VITE_COUCHDB_DATABASE: import.meta.env.VITE_COUCHDB_DATABASE,
-        VITE_COUCHDB_USERNAME: import.meta.env.VITE_COUCHDB_USERNAME,
-        VITE_USE_POUCHDB: import.meta.env.VITE_USE_POUCHDB,
-      },
-      config,
-      syncEnabled: syncConfig.isSyncEnabled(),
-      validation,
-    };
-  };
-
-  // Test network connectivity
-  const testNetwork = async () => {
-    setNetworkTest("Testing...");
-    try {
-      // Test basic CouchDB connection
-      const basicResponse = await fetch("http://10.196.88.186:5984", {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-        },
-      });
-
-      if (!basicResponse.ok) {
-        setNetworkTest(`❌ Basic CouchDB failed: ${basicResponse.status}`);
-        return;
-      }
-
-      // Test database access with authentication
-      const credentials = btoa("admin:password");
-      const dbResponse = await fetch("http://10.196.88.186:5984/fintrac-test", {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Basic ${credentials}`,
-        },
-      });
-
-      if (dbResponse.ok) {
-        const dbData = await dbResponse.json();
-        setNetworkTest(
-          `✅ Database accessible: ${dbData.db_name} (${dbData.doc_count} docs)`,
-        );
-      } else {
-        const errorData = await dbResponse.text();
-        setNetworkTest(
-          `❌ Database auth failed (${dbResponse.status}): ${errorData}`,
-        );
-      }
-    } catch (error) {
-      setNetworkTest(
-        `❌ Network error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    }
-  };
-
-  // Test sync service connection
-  const testSyncService = async () => {
-    setNetworkTest("Testing sync service...");
-    try {
-      const config = syncConfig.getConfig();
-      if (!config) {
-        setNetworkTest("❌ No sync config available");
-        return;
-      }
-
-      // Test CouchDBClient directly
-      const client = new CouchDBClient(config);
-
-      const validation = await client.validateConnection();
-
-      if (validation.connected) {
-        setNetworkTest(`✅ Sync service connection works!`);
-      } else {
-        setNetworkTest(`❌ Sync service failed: ${validation.error}`);
-      }
-    } catch (error) {
-      setNetworkTest(
-        `❌ Sync service error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    }
-  };
-
-  // Test actual sync hook initialization
-  const testSyncInit = async () => {
-    setNetworkTest("Testing sync initialization...");
-    try {
-      // Use SyncService directly
-      const config = syncConfig.getConfig();
-
-      if (!config) {
-        setNetworkTest("❌ No sync config for initialization");
-        return;
-      }
-
-      setNetworkTest("Creating SyncService...");
-      const syncService = new SyncService(config);
-
-      setNetworkTest("Initializing SyncService...");
-      const initResult = await syncService.initialize();
-
-      if (!initResult) {
-        setNetworkTest("❌ SyncService initialization failed");
-        return;
-      }
-
-      setNetworkTest("Checking connection...");
-      const connected = await syncService.checkConnection();
-
-      if (connected) {
-        setNetworkTest("Getting remote info...");
-        const remoteInfo = await syncService.getRemoteInfo();
-        setNetworkTest(
-          `✅ Full sync init works! DB: ${remoteInfo?.name}, Docs: ${remoteInfo?.docCount}`,
-        );
-      } else {
-        setNetworkTest("❌ SyncService connection check failed");
-      }
-    } catch (error) {
-      setNetworkTest(
-        `❌ Sync init error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    }
-  };
-
-  // Test sync hook state (what SyncControls actually uses)
-  const testSyncHookState = async () => {
-    setNetworkTest("Testing sync hook state...");
-    try {
-      // The hook is available in the module scope; we can't call hooks here.
-      // Referencing it keeps the import live and verifies the module resolves.
-      void useCouchDBSync;
-
-      // We can't call hooks here, but we can check the global state
-      setNetworkTest(
-        "Check SyncControls component state - this tests the actual hook instance",
-      );
-    } catch (error) {
-      setNetworkTest(
-        `❌ Hook state error: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    }
-  };
-
-  return (
-    <div className="mt-8 pt-4 border-t border-gray-300">
-      <div className="bg-gray-100 p-4 rounded-lg">
-        <h3 className="text-lg font-semibold mb-3 text-gray-700">
-          Developer Tools
-        </h3>
-
-        <div className="space-y-2">
-          <button
-            onClick={() => setShowDebug(!showDebug)}
-            className="text-sm bg-blue-500 text-white px-3 py-1 rounded mr-2"
-          >
-            {showDebug ? "Hide" : "Show"} Debug Info
-          </button>
-
-          <button
-            onClick={testNetwork}
-            className="text-sm bg-green-500 text-white px-3 py-1 rounded mr-2"
-          >
-            Test Network
-          </button>
-
-          <button
-            onClick={testSyncService}
-            className="text-sm bg-purple-500 text-white px-3 py-1 rounded mr-2"
-          >
-            Test Sync Service
-          </button>
-
-          <button
-            onClick={testSyncInit}
-            className="text-sm bg-red-500 text-white px-3 py-1 rounded mr-2"
-          >
-            Test Sync Init
-          </button>
-
-          <button
-            onClick={testSyncHookState}
-            className="text-sm bg-orange-500 text-white px-3 py-1 rounded"
-          >
-            Check Hook State
-          </button>
-        </div>
-
-        {networkTest && (
-          <div className="mt-3 p-2 bg-yellow-100 rounded text-xs">
-            <strong>Network Test:</strong> {networkTest}
-          </div>
-        )}
-
-        {showDebug && (
-          <div className="mt-3 p-3 bg-white rounded text-xs border">
-            <pre className="whitespace-pre-wrap overflow-auto">
-              {JSON.stringify(getDebugInfo(), null, 2)}
-            </pre>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
 
 /**
  * Main application component for FinTrac.
@@ -273,7 +41,6 @@ function DebugControls() {
  */
 function App() {
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [transactionType, setTransactionType] = useState<"credit" | "debit">(
     "debit",
@@ -283,31 +50,6 @@ function App() {
   const [debitFlight, setDebitFlight] = useState<DebitFlightPayload | null>(
     null,
   );
-
-  // Debug logging for environment variables and sync config
-  useEffect(() => {
-    console.log("=== FINTRAC DEBUG INFO ===");
-    console.log("Environment variables:", {
-      VITE_SYNC_ENABLED: import.meta.env.VITE_SYNC_ENABLED,
-      VITE_COUCHDB_URL: import.meta.env.VITE_COUCHDB_URL,
-      VITE_COUCHDB_DATABASE: import.meta.env.VITE_COUCHDB_DATABASE,
-      VITE_COUCHDB_USERNAME: import.meta.env.VITE_COUCHDB_USERNAME,
-      VITE_COUCHDB_PASSWORD: import.meta.env.VITE_COUCHDB_PASSWORD
-        ? "***"
-        : undefined,
-      VITE_USE_POUCHDB: import.meta.env.VITE_USE_POUCHDB,
-    });
-
-    const config = syncConfig.getConfig();
-    console.log("Sync config:", config);
-    console.log("Sync enabled:", syncConfig.isSyncEnabled());
-
-    if (config) {
-      const validation = syncConfig.validateConfig();
-      console.log("Config validation:", validation);
-    }
-    console.log("=== END DEBUG INFO ===");
-  }, []);
 
   // Single source of truth for transaction data
   const {
@@ -364,14 +106,6 @@ function App() {
     setIsModalOpen(false);
   };
 
-  const handleSyncModalOpen = () => {
-    setIsSyncModalOpen(true);
-  };
-
-  const handleSyncModalClose = () => {
-    setIsSyncModalOpen(false);
-  };
-
   const handleBackupModalOpen = () => {
     setIsBackupModalOpen(true);
   };
@@ -424,9 +158,6 @@ function App() {
                 customRange={customRange}
                 onCustomRangeChange={setCustomRange}
               />
-              <div className="flex-shrink-0">
-                <SyncButton onSyncClick={handleSyncModalOpen} />
-              </div>
               <div className="flex-shrink-0">
                 <BackupButton onBackupClick={handleBackupModalOpen} />
               </div>
@@ -528,28 +259,6 @@ function App() {
           }}
         />
 
-        {/* Sync Modal */}
-        {isSyncModalOpen && (
-          <div className="fixed inset-0 backdrop-blur-sm bg-black/20 flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-lg p-6 w-full max-w-2xl mx-4 max-h-[80vh] overflow-y-auto">
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-xl font-semibold">Sync Settings</h2>
-                <button
-                  onClick={handleSyncModalClose}
-                  className="text-gray-500 hover:text-gray-700 text-xl"
-                >
-                  ×
-                </button>
-              </div>
-              <SyncControls showAdvanced={true} />
-            </div>
-          </div>
-        )}
-
-        {/* Debug Controls - Development Only */}
-        {/*{import.meta.env.DEV && <DebugControls />}*/}
-        {/* Keep reference to prevent unused function warning */}
-        {void DebugControls}
       </div>
     </div>
   );

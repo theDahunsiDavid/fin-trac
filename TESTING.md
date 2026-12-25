@@ -19,7 +19,7 @@ FinTrac uses a modern testing stack built on Vitest, providing comprehensive cov
 - **Mocking**: Vitest built-in mocking capabilities
 - **Coverage**: Built-in coverage reporting with multiple formats
 - **Database**: fake-indexeddb for IndexedDB simulation
-- **Network**: Fetch polyfill for HTTP request testing
+- **UI matchers**: @testing-library/jest-dom
 
 ## Quick Start
 
@@ -43,23 +43,43 @@ node scripts/run-tests.js --coverage --verbose
 
 ```
 src/
+├── App.backup.test.tsx             # App toolbar backup wiring and refresh after restore
 ├── test/                           # Test configuration and integration tests
-│   ├── setup.ts                   # Global test setup
+│   ├── setup.ts                   # Global test setup (jest-dom + fake-indexeddb)
 │   ├── test-setup.test.ts         # Testing infrastructure validation
 │   └── repository-integration.test.ts
-├── services/
-│   ├── utils/
-│   │   ├── uuid.test.ts           # UUID utility tests
-│   │   ├── currencyUtils.test.ts  # Currency formatting tests
-│   │   ├── dateUtils.test.ts      # Date utility tests
-│   │   └── dataValidation.test.ts # Data validation tests
-│   ├── repos/
-│   │   └── TransactionRepository.test.ts # Repository CRUD tests
-│   └── sync/
-│       ├── SyncService.test.ts    # Sync service tests
-│       └── CouchDBClient.test.ts  # CouchDB client tests
-└── hooks/
-    └── useCouchDBSync.test.ts     # React hook tests
+├── features/
+│   ├── backup/
+│   │   └── BackupModal.test.tsx    # Backup modal export/preview/restore tests
+│   ├── dashboard/
+│   │   ├── components/
+│   │   │   ├── DashboardChart.test.tsx
+│   │   │   └── ExpensePieChart.test.tsx
+│   │   └── hooks/
+│   │       └── useDashboardData.test.tsx
+│   └── transactions/
+│       ├── components/
+│       │   ├── FlyingBanknote.test.tsx
+│       │   └── TransactionForm.test.tsx
+│       └── utils.test.ts
+└── services/
+    ├── backup/
+    │   ├── browserDownload.test.ts  # Download helper tests
+    │   ├── legacyBackupFormat.test.ts # fintrac-legacy-backup v1 format contract
+    │   └── LegacyBackupService.test.ts # Backup overview/export/restore service
+    ├── db/
+    │   ├── legacyCategories.test.ts # Canonical legacy category defaults
+    │   └── db.ts / schema.ts
+    ├── repos/
+    │   ├── LegacyBackupRepository.test.ts # Backup repo restore/export tests
+    │   ├── RepositoryFactory.test.ts      # Dexie-only factory tests
+    │   └── TransactionRepository.test.ts  # Repository CRUD tests
+    └── utils/
+        ├── uuid.test.ts           # UUID utility tests
+        ├── currencyUtils.test.ts  # Currency formatting tests
+        ├── dateUtils.test.ts      # Date utility tests
+        ├── dataValidation.test.ts # Data validation tests
+        └── persistentStorage.test.ts # Persistent storage request outcomes
 ```
 
 ## Test Categories
@@ -111,39 +131,41 @@ describe('TransactionRepository', () => {
 });
 ```
 
-### 3. Service Integration Tests
+### 3. Backup & Service Tests
 
-**SyncService** (`src/services/sync/SyncService.test.ts`)
-- Bidirectional synchronization workflows
-- Conflict resolution strategies
-- Network error handling and retry logic
-- Auto-sync management and intervals
-- Large dataset synchronization
+**Legacy Backup Format** (`src/services/backup/legacyBackupFormat.test.ts`)
+- `fintrac-legacy-backup` v1 schema validation and serialization
+- Synthetic fixture round-trips and error reporting
 
-**CouchDBClient** (`src/services/sync/CouchDBClient.test.ts`)
-- REST API communication
-- Bulk document operations
-- Changes feed processing
-- Authentication and authorization
-- Network timeout handling
+**Legacy Backup Service** (`src/services/backup/LegacyBackupService.test.ts`)
+- Backup overview counts and export payloads
+- Restore into an empty database only
+- Rejection on non-empty databases and failure handling
 
-### 4. React Hook Tests
+**LegacyBackupRepository** (`src/services/repos/LegacyBackupRepository.test.ts`)
+- Atomic export/restore against IndexedDB
+- Empty-database guard and data integrity
 
-**useCouchDBSync** (`src/hooks/useCouchDBSync.test.ts`)
-- Hook initialization and lifecycle
-- State management and updates
-- Auto-sync functionality
-- Error recovery and resilience
-- Connection management
+**App Backup Wiring** (`src/App.backup.test.tsx`)
+- Toolbar opens the backup modal directly
+- Post-restore transaction refresh
+- No legacy sync or debug controls rendered
 
-```typescript
-describe('useCouchDBSync', () => {
-  it('should initialize with default state', () => {
-    const { result } = renderHook(() => useCouchDBSync(false, false));
-    expect(result.current.isInitialized).toBe(false);
-  });
-});
-```
+**Persistent Storage** (`src/services/utils/persistentStorage.test.ts`)
+- `unsupported`, `granted`, `denied`, and `error` outcomes
+- Synchronous throws and rejected promises resolve to `error`
+
+### 4. React Hook & Component Tests
+
+**useDashboardData** (`src/features/dashboard/hooks/useDashboardData.test.tsx`)
+- Dashboard transaction summarization and filtering
+
+**BackupModal** (`src/features/backup/BackupModal.test.tsx`)
+- Export, preview, restore, acknowledgement, and error states
+
+**TransactionForm** (`src/features/transactions/components/TransactionForm.test.tsx`)
+- Canonical category options and reset behavior
+- Validation, submission, and celebration flows
 
 ## Test Configuration
 
@@ -151,9 +173,8 @@ describe('useCouchDBSync', () => {
 
 Configures the testing environment with:
 - Jest-DOM matchers for better assertions
-- Fake IndexedDB for database testing
-- Fetch polyfill for network requests
-- Global test utilities and helpers
+- Fake IndexedDB (`fake-indexeddb`) for database testing
+- Global `indexedDB` and `IDBKeyRange` polyfills
 
 ### Vitest Configuration (`vite.config.ts`)
 
@@ -188,12 +209,10 @@ vi.mock('../db/db', () => ({
 ### Service Mocking
 
 ```typescript
-vi.mock('./SyncService', () => ({
-  SyncService: vi.fn().mockImplementation(() => ({
-    initialize: vi.fn(),
-    sync: vi.fn(),
-    testConnection: vi.fn(),
-  })),
+vi.mock('./LegacyBackupService', () => ({
+  getBackupOverview: vi.fn(),
+  exportBackup: vi.fn(),
+  restoreBackup: vi.fn(),
 }));
 ```
 

@@ -2,6 +2,7 @@ import { db } from "../db/db";
 import type { Category } from "../../features/transactions/types";
 import type { ICategoryRepository } from "./ICategoryRepository";
 import { generateUUID } from "../utils/uuid";
+import { LEGACY_CATEGORIES } from "../db/legacyCategories";
 
 /**
  * Dexie-based Category Repository Implementation for FinTrac Personal Finance Tracker
@@ -16,7 +17,6 @@ import { generateUUID } from "../utils/uuid";
  * - Local-first storage ensures category data is always available offline
  * - Dexie.js provides robust, type-safe access to browser IndexedDB storage
  * - Repository pattern enables clean separation between data and business logic
- * - Supports FinTrac's sync architecture through consistent CRUD operations
  * - Ensures category integrity through proper validation and error handling
  *
  * Category importance in FinTrac:
@@ -29,8 +29,6 @@ import { generateUUID } from "../utils/uuid";
  * Architecture integration:
  * - Implements ICategoryRepository interface for dependency injection
  * - Uses singleton database connection for consistent data access
- * - Integrates with UUID generation for sync-safe category identifiers
- * - Supports timestamp management for audit trails and sync conflict resolution
  * - Provides efficient querying for real-time UI updates and analytics
  */
 export class CategoryRepository implements ICategoryRepository {
@@ -43,8 +41,6 @@ export class CategoryRepository implements ICategoryRepository {
    * immediate use in transaction categorization.
    *
    * Why this implementation approach:
-   * - UUID generation ensures conflict-free sync across multiple devices
-   * - Automatic timestamp generation supports audit trails and sync coordination
    * - Atomic operation prevents partial category creation during failures
    * - Immediate return enables optimistic UI updates for better user experience
    * - Error propagation provides clear feedback for validation and debugging
@@ -52,15 +48,10 @@ export class CategoryRepository implements ICategoryRepository {
    * Data processing workflow:
    * 1. Generate current ISO timestamp for creation and update tracking
    * 2. Create complete category object with user data and system fields
-   * 3. Generate UUID that won't conflict during cross-device synchronization
-   * 4. Atomically insert category into IndexedDB via Dexie
-   * 5. Return complete category object for immediate UI integration
+   * 3. Atomically insert category into IndexedDB via Dexie
+   * 4. Return complete category object for immediate UI integration
    *
-   * Sync architecture support:
-   * - Generated UUID compatible with CouchDB document requirements
-   * - Timestamps enable conflict resolution during sync operations
    * - Complete category return supports optimistic UI patterns
-   * - Error handling compatible with sync retry mechanisms
    *
    * @param category Category data with name and color, excluding system-generated fields
    * @returns Promise resolving to the created category with ID and timestamps
@@ -124,7 +115,6 @@ export class CategoryRepository implements ICategoryRepository {
    * - Category editing requires current state for form population
    * - Transaction validation needs category existence verification
    * - UI components require specific category details for display
-   * - Sync operations need individual category access for conflict resolution
    * - Referential integrity checks require efficient category lookup
    *
    * Performance optimization:
@@ -145,11 +135,10 @@ export class CategoryRepository implements ICategoryRepository {
    * Updates an existing category with new information while preserving audit trail
    *
    * Handles category modification with proper timestamp management for audit
-   * trails and sync operations. Ensures data integrity while supporting user
+   * trails. Ensures data integrity while supporting user
    * customization and category system evolution.
    *
    * Why this update strategy is used:
-   * - UpdatedAt timestamp triggers sync operations to other devices
    * - Preserves createdAt for accurate category lifecycle tracking
    * - Atomic update operation prevents partial modifications during failures
    * - Complete category return enables immediate UI updates
@@ -158,7 +147,6 @@ export class CategoryRepository implements ICategoryRepository {
    * Data integrity measures:
    * - ID field protection prevents accidental identifier changes
    * - CreatedAt preservation maintains accurate audit trails
-   * - Automatic updatedAt timestamp for sync coordination
    * - Post-update verification ensures changes were persisted correctly
    * - Error propagation for clear debugging and user feedback
    *
@@ -208,7 +196,6 @@ export class CategoryRepository implements ICategoryRepository {
    * - Implementation allows deletion regardless of transaction usage
    * - Caller responsible for handling orphaned transaction categories
    * - Consider providing transaction reassignment workflows before deletion
-   * - Sync operations must handle category deletion across devices
    * - Audit implications for transaction category history
    *
    * @param id Category ID to delete
@@ -327,95 +314,20 @@ export class CategoryRepository implements ICategoryRepository {
   /**
    * Retrieves the default category set for FinTrac initialization
    *
-   * Provides access to FinTrac's curated default categories that enable
-   * immediate productivity for new users. These categories demonstrate
-   * the system's capabilities and provide a foundation for customization.
+   * Maps the canonical legacy category list into full category records with
+   * stable IDs and fresh timestamps. Does not read from or write to storage.
    *
-   * Why these specific default categories:
-   * - Covers common personal finance tracking needs for broad user appeal
-   * - Demonstrates FinTrac's categorization and color-coding capabilities
-   * - Provides immediate usability without requiring user setup
-   * - Uses FinTrac's approved color palette for visual consistency
-   * - Balanced between comprehensive coverage and simplicity
-   *
-   * Default category selection rationale:
-   * - Food: Universal expense category for all user types
-   * - Transport: Common recurring expense for most lifestyles
-   * - Entertainment: Discretionary spending for lifestyle tracking
-   * - Shopping: General retail purchases and consumer goods
-   * - Utilities: Essential recurring expenses like electricity, water
-   * - Healthcare: Medical and wellness expenses for comprehensive tracking
-   * - Income: Primary credit category for salary and other income sources
-   * - Other: Catch-all category for uncategorized transactions
-   *
-   * Color palette integration:
-   * - Uses distinct colors from FinTrac's chart-friendly palette
-   * - Ensures accessibility with sufficient contrast for all users
-   * - Provides visual consistency with other UI elements
-   * - Demonstrates effective color-coding for category identification
-   *
-   * @returns Promise resolving to array of default categories with generated IDs and timestamps
-   * @throws Error if default category generation fails
+   * @returns Promise resolving to array of default categories with stable IDs and timestamps
    */
   async getDefaults(): Promise<Category[]> {
-    return [
-      {
-        id: generateUUID(),
-        name: "Food",
-        color: "emerald-400",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      {
-        id: generateUUID(),
-        name: "Transport",
-        color: "blue-400",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      {
-        id: generateUUID(),
-        name: "Entertainment",
-        color: "purple-400",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      {
-        id: generateUUID(),
-        name: "Shopping",
-        color: "pink-400",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      {
-        id: generateUUID(),
-        name: "Utilities",
-        color: "orange-400",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      {
-        id: generateUUID(),
-        name: "Healthcare",
-        color: "red-400",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      {
-        id: generateUUID(),
-        name: "Income",
-        color: "green-400",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      {
-        id: generateUUID(),
-        name: "Other",
-        color: "gray-400",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-    ];
+    const now = new Date().toISOString();
+    return LEGACY_CATEGORIES.map(({ id, name, color }) => ({
+      id,
+      name,
+      color,
+      createdAt: now,
+      updatedAt: now,
+    }));
   }
 
   /**
@@ -539,7 +451,6 @@ export class CategoryRepository implements ICategoryRepository {
    * - Permanent deletion with no built-in recovery mechanism
    * - Should be restricted to testing, migration, and development contexts
    * - Transaction category references become invalid after clearing
-   * - Sync implications require coordinated clearing across devices
    *
    * @returns Promise resolving when all categories are deleted
    * @throws Error if IndexedDB operation fails
@@ -595,24 +506,17 @@ export class CategoryRepository implements ICategoryRepository {
   }
 
   /**
-   * Retrieves categories modified since a specific timestamp for sync operations
+   * Retrieves categories modified since a specific timestamp
    *
-   * Provides efficient incremental sync support by fetching only categories
-   * that have changed since the last sync operation. Essential for optimized
-   * cross-device synchronization in FinTrac's sync architecture.
+   * Provides efficient incremental loading by fetching only categories
+   * that have changed since the given timestamp.
    *
-   * Why timestamp-based querying is critical for sync:
-   * - Incremental sync dramatically improves performance over full sync
    * - Bandwidth optimization essential for mobile users
-   * - Change tracking enables reliable sync state management
-   * - Conflict detection requires precise change identification
-   * - Real-time sync depends on efficient change detection
    *
    * Performance characteristics:
    * - Uses IndexedDB updatedAt index for efficient timestamp range queries
    * - Query performance scales with number of changes, not total categories
    * - Memory usage proportional to modified categories only
-   * - Suitable for frequent sync operations and real-time updates
    *
    * @param timestamp ISO timestamp to query changes from (exclusive)
    * @returns Promise resolving to categories modified after the timestamp
@@ -632,7 +536,6 @@ export class CategoryRepository implements ICategoryRepository {
    * Why database information is needed:
    * - System status components show category system health
    * - Debugging tools require implementation details and metrics
-   * - Sync operations need database state for coordination
    * - User interfaces benefit from category system information
    * - Performance monitoring tracks category database growth
    *
@@ -640,7 +543,6 @@ export class CategoryRepository implements ICategoryRepository {
    * - Database identifier for debugging and system identification
    * - Category count for capacity planning and monitoring
    * - Implementation type for troubleshooting compatibility
-   * - Last modification timestamp for sync and caching decisions
    *
    * Performance characteristics:
    * - Lightweight metadata query suitable for frequent status checks
@@ -654,7 +556,7 @@ export class CategoryRepository implements ICategoryRepository {
   async getInfo(): Promise<{
     name: string;
     totalCategories: number;
-    implementation: "dexie" | "pouchdb";
+    implementation: "dexie";
     lastModified?: string;
   }> {
     const totalCategories = await this.count();

@@ -24,7 +24,6 @@ import type { Category } from "../../features/transactions/types";
  * - Foundation for advanced features like budget alerts and recommendations
  *
  * Design principles:
- * - All operations return Promises for consistent async handling
  * - Simple data model focused on name and visual representation
  * - User-defined categories support personalized financial tracking
  * - Default categories provide immediate usability for new users
@@ -123,7 +122,6 @@ export interface ICategoryRepository {
    * - Category edit forms need current category state for modification
    * - Transaction validation requires category existence verification
    * - UI components need specific category details for display and interaction
-   * - Sync operations need individual category access for conflict resolution
    * - Referential integrity checks require efficient category lookup
    *
    * Performance optimization:
@@ -136,7 +134,6 @@ export interface ICategoryRepository {
    * - Category edit forms and management interfaces
    * - Transaction validation for ensuring category existence
    * - UI components displaying category-specific information
-   * - Sync operations for individual category conflict resolution
    * - Analytics components requiring specific category details
    *
    * @param id Unique category identifier (UUID format)
@@ -248,7 +245,6 @@ export interface ICategoryRepository {
    * - Implementation should prevent deletion of categories in use
    * - Alternative: provide transaction reassignment before deletion
    * - Audit trail implications for transaction category history
-   * - Sync implications for category deletion across devices
    *
    * Safety measures:
    * - Verify no transactions reference the category before deletion
@@ -412,7 +408,6 @@ export interface ICategoryRepository {
    * - Implementation should handle or prevent clearing categories in use
    * - Transaction category references may become invalid after clearing
    * - Consider transaction cleanup or category reassignment strategies
-   * - Sync implications for category clearing across multiple devices
    *
    * Safety considerations:
    * - Permanent deletion with no built-in recovery mechanism
@@ -581,13 +576,11 @@ export interface ICategoryRepository {
    * - Debugging tools need database implementation and performance details
    * - Monitoring systems track category data growth and usage patterns
    * - User interfaces benefit from category system size and status information
-   * - Sync operations need category database metadata for coordination
    *
    * Information provided:
    * - Database name for identification and debugging purposes
    * - Total category count for system size and capacity monitoring
    * - Implementation type for troubleshooting and compatibility verification
-   * - Last modification time for sync coordination and caching decisions
    * - Additional metadata supporting system monitoring and analytics
    *
    * Performance characteristics:
@@ -600,7 +593,6 @@ export interface ICategoryRepository {
    * Connects to:
    * - System status components and health monitoring displays
    * - Debugging tools and development utilities for category system analysis
-   * - Sync coordination systems for category database state management
    * - Performance monitoring and analytics for category system optimization
    * - User interface elements showing category system information and status
    *
@@ -610,7 +602,7 @@ export interface ICategoryRepository {
   getInfo(): Promise<{
     name: string;
     totalCategories: number;
-    implementation: "dexie" | "pouchdb";
+    implementation: "dexie";
     lastModified?: string;
   }>;
 }

@@ -2,39 +2,35 @@
  * UUID Utility Functions for FinTrac
  *
  * Provides cross-browser compatible UUID generation for FinTrac's local-first architecture.
- * These UUIDs are critical for maintaining data consistency across devices during sync
- * operations and ensuring unique identification in both local IndexedDB and remote CouchDB.
+ * These UUIDs ensure unique identification of transactions and categories in local
+ * IndexedDB storage.
  *
  * Why this module exists:
  * - FinTrac needs globally unique identifiers for transactions and categories
- * - UUIDs prevent conflicts during bidirectional sync between devices
  * - Fallback ensures compatibility with older browsers/PWA environments
- * - Prefixed IDs help with debugging and data organization in CouchDB views
+ * - Prefixed IDs help with debugging and data organization
  */
 
 /**
  * Generates a UUID v4 compatible with all browsers for FinTrac entities
  *
  * This is the core function for creating unique identifiers in FinTrac. Every transaction
- * and category needs a globally unique ID that won't conflict during sync operations
- * between multiple devices. The UUID format ensures mathematical uniqueness even when
- * multiple devices create records simultaneously while offline.
+ * and category needs a globally unique ID. The UUID format ensures mathematical
+ * uniqueness even when records are created across separate browser profiles.
  *
  * Why this function is critical:
- * - Prevents primary key conflicts during CouchDB sync operations
+ * - Prevents primary key conflicts in local storage
  * - Ensures data integrity in offline-first scenarios
- * - Compatible with CouchDB's document ID requirements
- * - Enables conflict-free collaborative editing across devices
  *
  * Assumptions:
  * - Modern browsers support crypto.randomUUID() for cryptographically secure randomness
  * - Fallback Math.random() provides sufficient uniqueness for personal finance use case
- * - Generated UUIDs will be used as primary keys in both Dexie and CouchDB
+ * - Generated UUIDs will be used as primary keys in Dexie
  *
  * Edge cases handled:
  * - Browsers without crypto.randomUUID() support (older versions)
  * - Environments where crypto object is undefined
- * - Maintains UUID v4 format compliance for CouchDB compatibility
+ * - Maintains UUID v4 format compliance
  *
  * @returns A valid UUID v4 string suitable for use as document IDs in FinTrac
  */
@@ -56,24 +52,21 @@ export function generateUUID(): string {
 /**
  * Generates a prefixed UUID for specific entity types in FinTrac
  *
- * Prefixed UUIDs help with data organization and debugging in FinTrac's sync system.
- * They make it easier to identify document types in CouchDB views and logs, and help
+ * Prefixed UUIDs help with data organization and debugging in FinTrac.
+ * They make it easier to identify record types in logs, and help
  * developers understand data flow during troubleshooting.
  *
  * Why prefixes matter in FinTrac:
- * - Enables type-based filtering in CouchDB design documents
- * - Simplifies debugging sync conflicts by showing entity type
- * - Allows for entity-specific replication rules if needed in future
+ * - Makes record types immediately identifiable
  * - Makes database inspection more human-readable
  *
  * Assumptions:
- * - Prefix will be a valid string for use in document IDs
+ * - Prefix will be a valid string for use in record IDs
  * - Underscore separator won't conflict with UUID format
  * - Prefixes will remain consistent across app versions
  *
  * Edge cases:
  * - Empty prefix results in underscore-prefixed UUID (still valid)
- * - Special characters in prefix could cause CouchDB issues (caller responsibility)
  *
  * @param prefix - The prefix to add (e.g., "transaction", "category")
  * @returns A prefixed UUID string for use as entity identifier
@@ -85,14 +78,12 @@ export function generatePrefixedUUID(prefix: string): string {
 /**
  * Validates if a string is a valid UUID format for FinTrac data integrity
  *
- * Input validation is crucial in FinTrac to prevent data corruption during sync operations.
- * Invalid UUIDs could cause sync failures or data loss, especially when syncing with
- * CouchDB which has strict document ID requirements.
+ * Input validation is crucial in FinTrac to prevent data corruption.
+ * Invalid UUIDs could break record references in local storage.
  *
  * Why validation is critical in FinTrac:
- * - Prevents storing invalid IDs that would break sync operations
+ * - Prevents storing invalid IDs that would break record lookups
  * - Catches data corruption early in the import/export process
- * - Ensures compatibility with CouchDB document ID constraints
  * - Helps maintain data integrity during manual data entry or CSV imports
  *
  * Assumptions:
@@ -120,18 +111,16 @@ export function isValidUUID(uuid: string): boolean {
  *
  * Transactions are the core data entity in FinTrac, representing all financial activity.
  * This function provides a standardized way to create transaction IDs that are easily
- * identifiable in logs and database views, which is essential for debugging sync issues
- * and understanding data flow across devices.
+ * identifiable in logs and database views, which is essential for debugging
+ * and understanding data flow.
  *
  * Why transaction-specific IDs matter:
- * - Enables quick identification of transaction documents in CouchDB
- * - Supports transaction-specific replication strategies if needed
- * - Makes error logs more readable during sync troubleshooting
+ * - Enables quick identification of transaction records in logs
+ * - Makes error logs more readable
  * - Allows for transaction-focused database maintenance operations
  *
  * Connects to:
  * - TransactionRepository for creating new transaction records
- * - SyncService for replicating transaction data across devices
  * - Transaction forms for generating IDs before saving
  *
  * Assumptions:
@@ -148,21 +137,18 @@ export function generateTransactionId(): string {
 /**
  * Generates a category-specific UUID for FinTrac category records
  *
- * Categories organize transactions in FinTrac and need stable, unique identifiers that
- * sync reliably across devices. Users may create categories on different devices, so
- * collision-free ID generation is critical for maintaining category consistency.
+ * Categories organize transactions in FinTrac and need stable, unique identifiers.
+ * Collision-free ID generation is critical for maintaining category consistency.
  *
  * Why category-specific IDs matter:
- * - Prevents category duplication during device sync operations
- * - Enables category-based filtering in CouchDB design documents
+ * - Prevents category duplication
  * - Supports referential integrity between transactions and categories
- * - Makes category management more reliable in multi-device scenarios
+ * - Makes category management more reliable
  *
  * Connects to:
  * - CategoryRepository for creating new category records
  * - Transaction forms for associating transactions with categories
  * - Dashboard components for category-based financial analysis
- * - SyncService for maintaining category consistency across devices
  *
  * Assumptions:
  * - "category" prefix is stable across app versions

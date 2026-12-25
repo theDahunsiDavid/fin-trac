@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import type { Transaction } from "../../transactions/types";
+import { LEGACY_CATEGORIES } from "../../../services/db/legacyCategories";
 
 interface ExpensePieChartProps {
   transactions: Transaction[];
@@ -15,16 +16,7 @@ const COLORS = [
   "#67e8f9",
 ];
 
-const VALID_CATEGORIES = [
-  "Food",
-  "Transport",
-  "Entertainment",
-  "Software Engineering",
-  "Hygiene",
-  "Health",
-  "Car Fuel",
-  "Other",
-];
+const VALID_CATEGORIES = LEGACY_CATEGORIES.map(({ name }) => name);
 
 export const ExpensePieChart: React.FC<ExpensePieChartProps> = ({
   transactions,

@@ -15,19 +15,15 @@ import { generateUUID } from "../utils/uuid";
  * - FinTrac uses local-first architecture for privacy and offline functionality
  * - Dexie.js provides robust, type-safe access to browser IndexedDB storage
  * - Implements the repository pattern for clean separation of data and business logic
- * - Supports FinTrac's sync architecture through consistent data operations
  * - Ensures financial data integrity through proper validation and error handling
  *
  * Architecture integration:
  * - Implements ITransactionRepository interface for dependency injection
  * - Uses singleton database connection for consistent data access
- * - Integrates with UUID generation for sync-safe transaction identifiers
- * - Supports timestamp management for audit trails and sync conflict resolution
  * - Provides efficient querying through IndexedDB indexes for dashboard performance
  *
  * Data integrity guarantees:
  * - Automatic ID generation prevents duplicate or missing identifiers
- * - Timestamp management ensures accurate audit trails and sync coordination
  * - Atomic operations prevent partial data corruption during failures
  * - Error handling provides meaningful feedback for debugging and user experience
  * - Transaction validation ensures financial data meets FinTrac's quality standards
@@ -38,11 +34,9 @@ export class TransactionRepository implements ITransactionRepository {
    *
    * This method is the primary entry point for adding financial transactions to
    * FinTrac. It handles all system-generated fields (ID, timestamps) while
-   * ensuring data integrity and preparing the transaction for potential sync operations.
+   * ensuring data integrity.
    *
    * Why this implementation is designed this way:
-   * - UUID generation ensures conflict-free sync across multiple devices
-   * - Consistent timestamp generation supports audit trails and conflict resolution
    * - Atomic operation prevents partial transaction creation during failures
    * - Immediate return of complete transaction enables optimistic UI updates
    * - Error propagation provides clear feedback for validation and debugging
@@ -50,15 +44,10 @@ export class TransactionRepository implements ITransactionRepository {
    * Data processing workflow:
    * 1. Generate current ISO timestamp for creation and update times
    * 2. Create complete transaction object with user data and system fields
-   * 3. Generate UUID that won't conflict during cross-device sync
-   * 4. Atomically insert transaction into IndexedDB via Dexie
-   * 5. Return complete transaction object for immediate UI use
+   * 3. Atomically insert transaction into IndexedDB via Dexie
+   * 4. Return complete transaction object for immediate UI use
    *
-   * Sync architecture support:
-   * - Generated UUID compatible with CouchDB document requirements
-   * - Timestamps enable last-write-wins conflict resolution strategy
    * - Complete transaction return supports optimistic UI update patterns
-   * - Error handling compatible with sync operation retry logic
    *
    * Performance considerations:
    * - Single IndexedDB operation for efficient database interaction
@@ -127,7 +116,6 @@ export class TransactionRepository implements ITransactionRepository {
    *
    * Why direct ID lookup is essential:
    * - Transaction editing requires current state for form population
-   * - Sync operations need individual transaction access for conflict resolution
    * - User interfaces need specific transaction details for display and interaction
    * - Audit workflows require precise transaction lookup for compliance
    * - URL routing enables direct links to specific transactions
@@ -150,11 +138,10 @@ export class TransactionRepository implements ITransactionRepository {
    * Updates an existing transaction with new data while preserving audit trail
    *
    * Handles transaction modification with proper timestamp management for audit
-   * trails and sync operations. Ensures data integrity while supporting user
+   * trails. Ensures data integrity while supporting user
    * corrections and transaction refinement workflows.
    *
    * Why this update strategy is used:
-   * - UpdatedAt timestamp triggers sync operations to other devices
    * - Preserves createdAt for accurate transaction lifecycle tracking
    * - Atomic update operation prevents partial modifications during failures
    * - Complete transaction return enables immediate UI updates
@@ -163,13 +150,9 @@ export class TransactionRepository implements ITransactionRepository {
    * Data integrity measures:
    * - ID field protection prevents accidental identifier changes
    * - CreatedAt preservation maintains accurate audit trails
-   * - Automatic updatedAt timestamp for sync coordination
    * - Post-update verification ensures changes were persisted correctly
    * - Error propagation for clear debugging and user feedback
    *
-   * Sync architecture integration:
-   * - UpdatedAt change signals need for cross-device synchronization
-   * - Conflict resolution depends on accurate timestamp management
    * - Complete transaction return supports optimistic UI update patterns
    *
    * @param id Transaction ID to update
@@ -199,12 +182,11 @@ export class TransactionRepository implements ITransactionRepository {
    *
    * Provides safe transaction deletion for correcting data entry errors,
    * removing duplicates, and cleaning up invalid transactions. This operation
-   * has significant implications for financial calculations and sync operations.
+   * has significant implications for financial calculations.
    *
    * Why deletion capability is necessary:
    * - Corrects duplicate transactions from import operations
    * - Removes test transactions during development and onboarding
-   * - Cleans up invalid transactions from failed sync operations
    * - Supports user data deletion requests for privacy compliance
    * - Enables data cleanup during migration and maintenance operations
    *
@@ -214,9 +196,7 @@ export class TransactionRepository implements ITransactionRepository {
    * - Budget tracking and spending analysis exclude deleted transactions
    * - Export operations no longer include deleted transaction data
    *
-   * Sync implications:
    * - Deletion must propagate to all connected devices
-   * - Sync operations handle deletion conflicts appropriately
    * - Audit trails may retain deletion events for compliance
    *
    * @param id Transaction ID to delete
@@ -421,7 +401,6 @@ export class TransactionRepository implements ITransactionRepository {
    * - Permanent deletion with no built-in recovery mechanism
    * - Should be restricted to testing, migration, and development contexts
    * - Production use requires comprehensive confirmation workflows
-   * - Sync implications require coordinated clearing across devices
    *
    * @returns Promise resolving when all transactions are deleted
    * @throws Error if IndexedDB operation fails
@@ -433,14 +412,13 @@ export class TransactionRepository implements ITransactionRepository {
   /**
    * Creates multiple transactions atomically for import and migration operations
    *
-   * Enables efficient batch creation for CSV imports, data migration, and sync
-   * operations. Provides transaction integrity through atomic operations while
+   * Enables efficient batch creation for CSV imports, data migration, and
+   * restore operations. Provides transaction integrity through atomic operations while
    * maintaining performance for large datasets.
    *
    * Why bulk creation is essential:
    * - CSV import operations require efficient handling of hundreds of transactions
    * - Migration scripts need atomic bulk operations for data integrity
-   * - Sync operations apply multiple remote changes atomically
    * - Initial data seeding requires efficient bulk loading capabilities
    * - Backup restoration needs fast bulk creation for recovery operations
    *
@@ -486,7 +464,6 @@ export class TransactionRepository implements ITransactionRepository {
    * Why database information is needed:
    * - System status components show database health and connectivity
    * - Debugging tools require implementation details and performance metrics
-   * - Sync operations need database state information for coordination
    * - User interfaces benefit from displaying system status and data volume
    * - Performance monitoring tracks database growth and query performance
    *
@@ -494,7 +471,6 @@ export class TransactionRepository implements ITransactionRepository {
    * - Database identifier for debugging and system identification
    * - Transaction count for capacity planning and performance monitoring
    * - Implementation type for troubleshooting and compatibility verification
-   * - Last modification timestamp for sync coordination and caching decisions
    *
    * Performance characteristics:
    * - Lightweight metadata query suitable for frequent status checks
@@ -508,7 +484,7 @@ export class TransactionRepository implements ITransactionRepository {
   async getInfo(): Promise<{
     name: string;
     totalTransactions: number;
-    implementation: "dexie" | "pouchdb";
+    implementation: "dexie";
     lastModified?: string;
   }> {
     const totalTransactions = await this.count();

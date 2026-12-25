@@ -17,7 +17,6 @@ import type { Transaction } from "../../features/transactions/types";
  * - Ensures consistent error handling and data validation across implementations
  *
  * Design principles:
- * - All methods return Promises for consistent async handling
  * - Input validation delegated to implementation layer
  * - System-generated fields (id, timestamps) excluded from user input types
  * - Query methods designed for common FinTrac use cases
@@ -42,7 +41,6 @@ export interface ITransactionRepository {
    *
    * Why this method is critical:
    * - Entry point for all new financial data in FinTrac
-   * - Ensures consistent ID generation for cross-device sync compatibility
    * - Manages audit timestamps for transaction lifecycle tracking
    * - Validates financial data to prevent calculation errors
    * - Supports transaction forms and import operations
@@ -58,14 +56,12 @@ export interface ITransactionRepository {
    * Connects to:
    * - TransactionForm submission handlers
    * - CSV import utilities for bulk transaction creation
-   * - Mobile app sync operations for offline transaction creation
    * - Automated transaction import from bank APIs (future feature)
    *
    * Error scenarios:
    * - Invalid transaction data (validation errors)
    * - Database connection failures
    * - Storage quota exceeded
-   * - Concurrent modification conflicts
    *
    * @param transaction Complete transaction data excluding system-generated fields
    * @returns Promise resolving to the created transaction with ID and timestamps
@@ -87,7 +83,6 @@ export interface ITransactionRepository {
    * - Dashboard components need complete data for accurate financial summaries
    * - Chart components require full dataset for trend analysis and visualization
    * - Export features need access to complete transaction history
-   * - Sync operations need to compare local and remote datasets
    * - Analytics features depend on comprehensive transaction data
    *
    * Performance considerations:
@@ -100,7 +95,6 @@ export interface ITransactionRepository {
    * - Dashboard hooks for financial summary calculations
    * - Chart components for transaction visualization
    * - Export utilities for data backup and portability
-   * - Sync services for data comparison and conflict resolution
    * - Search and filtering operations that need baseline datasets
    *
    * @returns Promise resolving to array of all transactions ordered by date (newest first)
@@ -118,7 +112,6 @@ export interface ITransactionRepository {
    * Why direct ID lookup is important:
    * - Transaction detail views need efficient single-record access
    * - Edit operations require current transaction state before updates
-   * - Sync conflict resolution needs to compare specific transactions
    * - User bookmarking and deep-linking to specific transactions
    * - Audit trails and financial forensics require precise record lookup
    *
@@ -131,7 +124,6 @@ export interface ITransactionRepository {
    * Connects to:
    * - Transaction detail modals and edit forms
    * - Transaction selection and highlighting in lists
-   * - Sync operations for individual transaction conflict resolution
    * - URL routing for direct transaction access
    * - Audit and compliance features requiring specific record access
    *
@@ -153,7 +145,6 @@ export interface ITransactionRepository {
    * - Transaction categorization evolves as users refine their system
    * - External data imports may need manual cleanup and adjustment
    * - Financial reconciliation requires transaction modifications
-   * - Sync conflict resolution needs controlled merge operations
    *
    * Data integrity guarantees:
    * - ID field cannot be modified to maintain referential integrity
@@ -162,16 +153,12 @@ export interface ITransactionRepository {
    * - Validation applied to all modified fields
    * - Partial updates supported for efficient operations
    *
-   * Audit and sync considerations:
-   * - UpdatedAt change triggers sync operations to other devices
    * - Preserves creation timestamp for historical accuracy
-   * - Supports conflict resolution through timestamp comparison
    * - Enables change tracking for data consistency verification
    *
    * Connects to:
    * - Transaction edit forms and inline editing components
    * - Bulk edit operations for category reassignment
-   * - Sync conflict resolution algorithms
    * - Data cleanup and migration utilities
    * - Automated categorization and data enhancement features
    *
@@ -199,25 +186,21 @@ export interface ITransactionRepository {
    * - Delete test transactions during development and onboarding
    * - Correct data entry mistakes that can't be fixed through updates
    * - Comply with user data deletion requests for privacy
-   * - Clean up invalid transactions from failed sync operations
    *
    * Safety considerations:
    * - Permanent deletion - no built-in recovery mechanism
    * - Caller responsible for confirmation dialogs and user warnings
    * - Audit trail impact - consider soft deletion for production systems
-   * - Sync implications - deletion must propagate to all devices
    * - Balance calculation impact - deletion affects financial summaries
    *
    * Implementation requirements:
    * - Must verify transaction exists before deletion attempt
    * - Must handle cascade effects on dependent data
-   * - Must trigger sync operations to propagate deletion
    * - Should log deletion for audit purposes
    *
    * Connects to:
    * - Transaction deletion confirmations in UI
    * - Bulk cleanup operations for data management
-   * - Sync operations for propagating deletions across devices
    * - Data migration utilities for cleaning up invalid records
    * - Admin tools for data maintenance and cleanup
    *
@@ -441,13 +424,11 @@ export interface ITransactionRepository {
    * - Should be restricted to testing and migration contexts
    * - Production use requires confirmation dialogs and warnings
    * - Consider backup creation before bulk deletion
-   * - Sync implications - must propagate deletion to all devices
    *
    * Implementation requirements:
    * - Atomic operation - either all transactions deleted or none
    * - Must handle large datasets efficiently
    * - Should reset auto-increment counters if applicable
-   * - Must trigger appropriate sync operations
    * - Should log operation for audit purposes
    *
    * Connects to:
@@ -465,14 +446,13 @@ export interface ITransactionRepository {
   /**
    * Creates multiple transactions in a single atomic operation
    *
-   * Enables efficient batch creation for data import, migration, and sync
-   * operations. This method is essential for handling large datasets while
+   * Enables efficient batch creation for data import, migration, and
+   * restore operations. This method is essential for handling large datasets while
    * maintaining transaction integrity and performance.
    *
    * Why bulk creation is essential:
    * - CSV import operations need to create hundreds of transactions efficiently
    * - Migration scripts require atomic bulk operations for data integrity
-   * - Sync operations need to apply multiple remote changes atomically
    * - Initial data seeding requires efficient bulk loading
    * - Backup restoration needs fast bulk creation capability
    *
@@ -499,7 +479,6 @@ export interface ITransactionRepository {
    * Connects to:
    * - CSV import utilities for external data loading
    * - Migration scripts for transferring data between systems
-   * - Sync services for applying remote transaction batches
    * - Backup restoration tools for data recovery
    * - Testing utilities for setting up complex data scenarios
    *
@@ -523,14 +502,12 @@ export interface ITransactionRepository {
    * - System status displays show database health and connectivity
    * - Debugging tools need database implementation and version details
    * - Performance monitoring tracks database size and growth
-   * - Sync operations need to identify data source and freshness
    * - User interfaces show data summary and system status
    *
    * Information provided:
    * - Database name for identification and debugging
    * - Total transaction count for capacity planning
    * - Implementation type for troubleshooting and compatibility
-   * - Last modification time for sync and caching decisions
    * - Additional metadata for system monitoring
    *
    * Performance characteristics:
@@ -542,7 +519,6 @@ export interface ITransactionRepository {
    * Connects to:
    * - System status components and health check displays
    * - Debugging tools and development utilities
-   * - Sync coordination for determining data freshness
    * - Performance monitoring and analytics systems
    * - User interface elements showing system information
    *
@@ -552,7 +528,7 @@ export interface ITransactionRepository {
   getInfo(): Promise<{
     name: string;
     totalTransactions: number;
-    implementation: "dexie" | "pouchdb";
+    implementation: "dexie";
     lastModified?: string;
   }>;
 }

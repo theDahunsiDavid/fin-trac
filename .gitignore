@@ -24,10 +24,6 @@ dist-ssr
 # Test coverage
 coverage
 
-# CouchDB data files
-couchdb/
-*.couch
-
 # Deployment
 .vercel/
 
