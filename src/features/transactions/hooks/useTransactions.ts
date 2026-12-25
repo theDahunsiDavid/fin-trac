@@ -132,7 +132,7 @@ export const useTransactions = () => {
    * - Immediately add transaction to local state for instant UI response
    * - Repository operation runs in background with error handling
    * - Failed operations revert optimistic changes and show error messages
-   * - Successful operations confirm optimistic changes with server data
+   * - Successful operations confirm optimistic changes with the repository result
    *
    * @param transaction Complete transaction data excluding system-generated fields
    * @returns Promise resolving to created transaction or null if failed

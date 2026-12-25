@@ -156,7 +156,7 @@ On startup, FinTrac asks the browser for persistent storage (`navigator.storage.
   - [x] Monthly spending trends (line chart)
   - [x] Interactive charts using Recharts
   - [x] Responsive design for mobile and desktop
-  - [ ] Spending by category (pie chart)
+  - [x] Spending by category (pie chart)
 
 - **Local-First Storage**
   - [x] All data stored locally using IndexedDB via Dexie
