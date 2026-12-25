@@ -1,10 +1,14 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useId } from "react";
 
 interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
   children: React.ReactNode;
   title?: string;
+  /** Optional extra classes for the panel, e.g. a wider max-width. */
+  panelClassName?: string;
+  /** When true, Escape, backdrop click, and the close button are ignored. */
+  closeDisabled?: boolean;
 }
 
 /**
@@ -35,11 +39,15 @@ export const Modal: React.FC<ModalProps> = ({
   onClose,
   children,
   title,
+  panelClassName,
+  closeDisabled = false,
 }) => {
+  const titleId = useId();
+
   // Handle Escape key press
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !closeDisabled) {
         onClose();
       }
     };
@@ -54,12 +62,12 @@ export const Modal: React.FC<ModalProps> = ({
       document.removeEventListener("keydown", handleEscape);
       document.body.style.overflow = "unset";
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, closeDisabled]);
 
   if (!isOpen) return null;
 
   const handleBackdropClick = (e: React.MouseEvent) => {
-    if (e.target === e.currentTarget) {
+    if (e.target === e.currentTarget && !closeDisabled) {
       onClose();
     }
   };
@@ -70,17 +78,26 @@ export const Modal: React.FC<ModalProps> = ({
       onClick={handleBackdropClick}
     >
       <div
-        className="bg-white rounded-lg shadow-xl max-w-md w-full max-h-[90vh] overflow-y-auto"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className={`bg-white rounded-lg shadow-xl w-full max-h-[90vh] overflow-y-auto ${panelClassName ?? "max-w-md"}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between p-6 border-b border-gray-200">
-          <h3 className="text-lg font-semibold text-gray-900">
+          <h3
+            id={titleId}
+            className="text-lg font-semibold text-gray-900"
+          >
             {title || "Add Transaction"}
           </h3>
           <button
+            type="button"
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 transition-colors"
+            disabled={closeDisabled}
+            aria-label="Close dialog"
+            className="text-gray-400 hover:text-gray-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <svg
               className="w-6 h-6"
