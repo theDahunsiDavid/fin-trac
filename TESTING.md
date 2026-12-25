@@ -346,7 +346,7 @@ it('should not leak memory during repeated operations', () => {
 
 ### Mocking Guidelines
 
-1. **Mock External Dependencies**: Database, network, file system
+1. **Mock External Dependencies**: Database, browser APIs, and file system
 2. **Keep Mocks Simple**: Focus on interface, not implementation
 3. **Reset Between Tests**: Use `beforeEach` and `afterEach`
 4. **Verify Mock Calls**: Assert that mocks were called correctly

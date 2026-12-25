@@ -27,9 +27,6 @@ coverage
 # Deployment
 .vercel/
 
-# Local tooling artifacts
-.ua/
-
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
