@@ -9,14 +9,22 @@ You are an expert full-stack developer working on the finance tracker app called
 
 Adhere strictly to the rules, patterns, and conventions outlined in this document to ensure code quality, consistency, and maintainability.
 
+## Accepted Architecture Transition
+
+The accepted target architecture and first-release decisions are in `logs/rethink.md`, especially §§11–12. Where the legacy rules below conflict with that document, the accepted target takes precedence. The target is peeAcc: Vercel for the existing frontend origin, Supabase for authentication and canonical encrypted backend records, Dexie as an offline replica/outbox, E2EE designed from the first backend write, and Bedrock behind a controlled agent boundary.
+
+Until canonical migration begins, preserve the legacy `FinTracDB` version 1 schema, production origin, and `fintrac-legacy-backup` v1 input contract. The verified legacy backup/restore path must remain usable. Existing CouchDB synchronization is legacy and is to be retired, not extended.
+
 ## Technology Stack
 The project uses the following technologies. Do not introduce new libraries or frameworks without explict instruction.
 
 - Frontend: React + Vite (no Create React App)
 - Styling: Tailwind CSS only
 - Charts: Recharts library
-- Database: IndexedDB via Dexie.js with custom CouchDB sync
-- Deployment: Vercel
+- Current legacy storage: IndexedDB via Dexie.js; existing CouchDB sync is being retired
+- Target backend: Supabase Auth/Postgres with client-side E2EE and a Dexie local replica/outbox
+- Deployment: Vercel for the frontend; server-side backend endpoints as planned
+- Agent provider: Amazon Bedrock through a controlled server-side integration
 - Data Format: JSON with strict typing
 
 ## Development Environment
@@ -25,7 +33,9 @@ The project uses the following technologies. Do not introduce new libraries or f
 - **Node.js Packages**: npm (use `npm install package-name` for Node.js dependencies)
 - **Containerization**: Docker available if needed (`sudo pacman -S docker` to install)
 
-## Data Schema (Fixed)
+## Legacy Data Schema (Version 1 — Frozen for Backup Compatibility)
+
+This describes the existing legacy records, not the target canonical domain model. Do not treat it as the schema for new peeAcc capabilities.
 **Transaction Model**:
 ```ts
   id: string
@@ -75,10 +85,11 @@ Follow this scalable React App structure:
   ```
 
 ### Data Flow
-- **Pattern**: UI -> Hooks -> Repositories -> Dexie DB + Custom CouchDB Sync
+- **Legacy pattern**: UI -> Hooks -> Repositories -> Dexie DB + legacy CouchDB sync
+- **Target pattern**: UI -> Hooks -> Repositories -> Dexie replica/outbox -> authenticated encrypted backend sync
 - **Structure**: Feature-based organization with clear separation of concerns
-- **Storage**: Local-first using IndexedDB via Dexie.js with bidirectional CouchDB sync
-- **System Boundary**: Frontend-only PWA in browser
+- **Storage**: Offline-capable local replica with a canonical encrypted Supabase backend
+- **System Boundary**: React PWA plus explicitly scoped backend services; no direct provider calls from components
 
 ### Naming Conventions
 - **Components**: PascalCase (TransactionForm, DashboardChart)
@@ -102,10 +113,11 @@ Follow this scalable React App structure:
 
 ### Database Layer Rules
 - **All DB operations**: Go through repository layer, never direct Dexie calls in components
-- **Schema changes**: Update in `/services/db/` first, ensure CouchDB sync compatibility
-- **Data validation**: Implement in repositories before Dexie operations
+- **Legacy schema**: Keep `FinTracDB` version 1 unchanged until the approved canonical migration
+- **Target schema**: Define storage-independent canonical contracts before changing Dexie or backend tables
+- **Data validation**: Implement in repositories and validate again at trusted backend boundaries
 - **Error handling**: Always wrap DB operations in try-catch
-- **Sync operations**: Use custom CouchDB sync service, never direct CouchDB calls in components
+- **Sync operations**: Retire legacy CouchDB sync; route target synchronization through the replica/outbox service, never direct provider calls in components
 
 ### Feature Module Pattern
 Each feature should contain:
