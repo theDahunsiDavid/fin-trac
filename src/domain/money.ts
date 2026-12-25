@@ -294,11 +294,14 @@ export function sumMinorUnits(
 ): Result<MinorUnits> {
   const issues: Issue[] = [];
   let total = 0n;
-  values.forEach((value, index) => {
-    const units = minorUnitsToBigInt(value, `${path}[${index}]`);
+  for (let index = 0; index < values.length; index += 1) {
+    const units = minorUnitsToBigInt(
+      values[index] as unknown,
+      `${path}[${index}]`,
+    );
     if (!units.ok) issues.push(...units.issues);
     else total += units.value;
-  });
+  }
   if (issues.length > 0) return failAll(issues);
   return bigIntToMinorUnits(total);
 }

@@ -602,10 +602,17 @@ export function foldTransfers(
   accounts: readonly FinancialAccount[],
 ): DomainResult<FoldedTransfer[]> {
   const issues: DomainIssue[] = [];
-  const accountsById = new Map(accounts.map((account) => [account.id, account]));
+  const accountList = Array.from(accounts as readonly unknown[]).filter(
+    (account): account is FinancialAccount =>
+      account !== null && account !== undefined && typeof account === "object",
+  );
+  const accountsById = new Map(
+    accountList.map((account) => [account.id, account]),
+  );
   const transfersById = new Map<string, Transfer>();
-  transfers.forEach((transfer, index) => {
-    const valid = validateTransfer(transfer, accounts, `transfers[${index}]`);
+  const transferList = Array.from(transfers as readonly unknown[]);
+  transferList.forEach((transfer, index) => {
+    const valid = validateTransfer(transfer, accountList, `transfers[${index}]`);
     if (!valid.ok) {
       issues.push(...valid.issues);
       return;
@@ -625,7 +632,23 @@ export function foldTransfers(
 
   const legsByTransferId = new Map<string, LedgerEntry[]>();
   const seenLegIds = new Set<string>();
-  entries.forEach((entry, index) => {
+  const entryList = Array.from(entries as readonly unknown[]);
+  entryList.forEach((rawEntry, index) => {
+    if (
+      rawEntry === null ||
+      rawEntry === undefined ||
+      typeof rawEntry !== "object"
+    ) {
+      issues.push(
+        makeIssue(
+          "invalid-entry",
+          "Entry must be an object.",
+          `entries[${index}]`,
+        ),
+      );
+      return;
+    }
+    const entry = rawEntry as LedgerEntry;
     if (entry.kind !== "transfer") return;
     const valid = validateLedgerEntry(entry, `entries[${index}]`);
     if (!valid.ok) {
@@ -748,7 +771,8 @@ export function foldTransfers(
 
   const correctionsById = new Map<string, TransferCorrection>();
   const validatedCorrections: TransferCorrection[] = [];
-  corrections.forEach((correction, index) => {
+  const correctionList = Array.from(corrections as readonly unknown[]);
+  correctionList.forEach((correction, index) => {
     const valid = validateTransferCorrectionShape(
       correction,
       `transferCorrections[${index}]`,
@@ -977,7 +1001,11 @@ export function buildTransferLegEffectiveEntries(
   folded: readonly FoldedTransfer[],
 ): EffectiveEntry[] {
   const result: EffectiveEntry[] = [];
-  for (const item of folded) {
+  const foldedList = Array.from(folded as readonly unknown[]);
+  for (const raw of foldedList) {
+    if (raw === null || raw === undefined || typeof raw !== "object") continue;
+    const item = raw as FoldedTransfer;
+    if (!item.sourceEntry || !item.destinationEntry) continue;
     const baseSource = item.sourceEntry;
     result.push({
       id: baseSource.id,

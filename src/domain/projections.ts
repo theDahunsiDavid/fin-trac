@@ -93,8 +93,9 @@ export function projectLedger(
   if (!throughDate.ok) return throughDate;
   const issues: DomainIssue[] = [];
 
+  const accountList = Array.from(input.accounts as readonly unknown[]);
   const accountsById = new Map<string, FinancialAccount>();
-  input.accounts.forEach((account, index) => {
+  accountList.forEach((account, index) => {
     const valid = validateFinancialAccount(account, `accounts[${index}]`);
     if (!valid.ok) {
       issues.push(...valid.issues);
@@ -113,18 +114,21 @@ export function projectLedger(
     accountsById.set(valid.value.id, valid.value);
   });
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
+  const accounts = accountList as readonly FinancialAccount[];
 
-  const foldedEntries = foldEntryCorrections(
-    input.entries,
-    input.corrections ?? [],
+  const entries = Array.from(input.entries as readonly unknown[]) as LedgerEntry[];
+  const transferList = Array.from((input.transfers ?? []) as readonly unknown[]);
+  const transferCorrections = Array.from(
+    (input.transferCorrections ?? []) as readonly unknown[],
   );
+  const foldedEntries = foldEntryCorrections(entries, input.corrections ?? []);
   if (!foldedEntries.ok) return foldedEntries;
 
   const foldedTransfers = foldTransfers(
-    input.transfers ?? [],
-    input.transferCorrections ?? [],
-    input.entries,
-    input.accounts,
+    transferList as Transfer[],
+    transferCorrections as TransferCorrection[],
+    entries as LedgerEntry[],
+    accounts,
   );
   if (!foldedTransfers.ok) return foldedTransfers;
 
@@ -153,7 +157,7 @@ export function projectLedger(
       allocations: input.allocations ?? [],
     },
     {
-      accounts: input.accounts,
+      accounts,
       ...(input.categories === undefined ? {} : { categories: input.categories }),
       ...(input.payees === undefined ? {} : { payees: input.payees }),
     },
@@ -161,10 +165,10 @@ export function projectLedger(
   if (!folded.ok) return folded;
 
   const activityByAccount = new Map<string, bigint>();
-  for (const account of input.accounts) activityByAccount.set(account.id, 0n);
+  for (const account of accounts) activityByAccount.set(account.id, 0n);
 
   const currencies = new Set<string>(
-    input.accounts.map((account) => account.currency),
+    accounts.map((account) => account.currency),
   );
   const incomeByCurrency = new Map<string, bigint>();
   const netExpenseByCurrency = new Map<string, bigint>();
@@ -204,7 +208,7 @@ export function projectLedger(
     }
   }
 
-  const sortedAccounts = [...input.accounts].sort((a, b) =>
+  const sortedAccounts = [...accounts].sort((a, b) =>
     a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
   );
   const accountProjections: AccountProjection[] = [];

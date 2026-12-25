@@ -12,6 +12,7 @@ import {
   type LedgerEntry,
 } from "./ledger";
 import { makeIssue, sortIssues, type DomainIssue, type DomainResult } from "./result";
+import { cloneJsonSafe } from "./safeValues";
 
 export type SourceDocumentKind =
   | "manual"
@@ -63,20 +64,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
-}
-
-function clonePlain<T>(value: T): T {
-  if (Array.isArray(value)) {
-    return value.map((item) => clonePlain(item)) as unknown as T;
-  }
-  if (value !== null && typeof value === "object") {
-    const result: Record<string, unknown> = {};
-    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
-      result[key] = clonePlain(nested);
-    }
-    return result as T;
-  }
-  return value;
 }
 
 export function validateSourceDocument(
@@ -132,7 +119,7 @@ export function validateSourceDocument(
   const createdAt = parseIsoTimestamp(value.createdAt, `${path}.createdAt`);
   if (!createdAt.ok) issues.push(...createdAt.issues);
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
-  return { ok: true, value: clonePlain(value as unknown as SourceDocument) };
+  return cloneJsonSafe(value as unknown as SourceDocument, path);
 }
 
 export function validateIngestObservation(
@@ -256,7 +243,7 @@ export function validateIngestObservation(
     );
   }
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
-  return { ok: true, value: clonePlain(value as unknown as IngestObservation) };
+  return cloneJsonSafe(value as unknown as IngestObservation, path);
 }
 
 export interface ReconcileInput {
@@ -447,7 +434,10 @@ export function reconcileObservations(
   const issues: DomainIssue[] = [];
   const seenDocIds = new Set<string>();
   const documentsById = new Map<string, SourceDocument>();
-  input.existingSourceDocuments.forEach((document, index) => {
+  const denseExistingSourceDocuments = Array.from(
+    input.existingSourceDocuments as readonly unknown[],
+  );
+  denseExistingSourceDocuments.forEach((document, index) => {
     const valid = validateSourceDocument(
       document,
       `existingSourceDocuments[${index}]`,
@@ -470,7 +460,10 @@ export function reconcileObservations(
   });
   const seenEntryIds = new Set<string>();
   const validatedExistingEntries: LedgerEntry[] = [];
-  input.existingEntries.forEach((entry, index) => {
+  const denseExistingEntries = Array.from(
+    input.existingEntries as readonly unknown[],
+  );
+  denseExistingEntries.forEach((entry, index) => {
     const valid = validateLedgerEntry(entry, `existingEntries[${index}]`);
     if (!valid.ok) {
       issues.push(...valid.issues);
@@ -491,7 +484,10 @@ export function reconcileObservations(
 
   const validatedObservations: IngestObservation[] = [];
   const seenObservationIds = new Set<string>();
-  input.observations.forEach((observation, index) => {
+  const denseObservations = Array.from(
+    input.observations as readonly unknown[],
+  );
+  denseObservations.forEach((observation, index) => {
     const valid = validateIngestObservation(
       observation,
       `observations[${index}]`,
@@ -689,7 +685,18 @@ export function promoteObservation(
       ),
     };
   }
-  if (input.existingEntries.some((entry) => entry.id === input.entryId)) {
+  const existingEntries = Array.from(
+    input.existingEntries as readonly unknown[],
+  );
+  if (
+    existingEntries.some(
+      (entry) =>
+        entry !== null &&
+        entry !== undefined &&
+        typeof entry === "object" &&
+        (entry as LedgerEntry).id === input.entryId,
+    )
+  ) {
     return {
       ok: false,
       issues: [

@@ -9,6 +9,8 @@ UI code are unchanged by this item.
 ## Module layout
 
 - `result.ts` — `DomainResult<T>`, `DomainIssue`, deterministic issue sorting.
+- `safeValues.ts` — prototype-safe, cycle-safe JSON cloning and validation used by
+  raw-record and snapshot validators.
 - `ids.ts` — opaque identifier aliases and non-empty validation.
 - `dates.ts` — `IsoDate`, `IsoMonth`, `IsoTimestamp` parsing/validation, month
   ranges, date differences, and comparisons without local-timezone getters.

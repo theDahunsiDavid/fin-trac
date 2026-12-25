@@ -107,17 +107,17 @@ export function visibleAccounts(
   if (!hasActiveMembership(ctx, view.workspaceId, ctx.actorUserId)) {
     return [];
   }
-  const visibleIds = new Set<string>();
-  for (const account of ctx.accounts) {
-    const hasShare = ctx.shares.some(
-      (share) =>
-        isActiveValidShare(ctx, share, account) &&
-        share.workspaceId === view.workspaceId,
-    );
-    if (hasShare) visibleIds.add(account.id);
-  }
   return ctx.accounts
-    .filter((account) => visibleIds.has(account.id))
+    .filter((account) => {
+      if (account === null || account === undefined || typeof account !== "object") {
+        return false;
+      }
+      return ctx.shares.some(
+        (share) =>
+          isActiveValidShare(ctx, share, account) &&
+          share.workspaceId === view.workspaceId,
+      );
+    })
     .sort(compareById);
 }
 

@@ -17,7 +17,22 @@ export function makeIssue(
 }
 
 export function sortIssues(issues: readonly DomainIssue[]): DomainIssue[] {
-  return [...issues].sort((a, b) => {
+  const dense = Array.from(issues as readonly unknown[]).map((issue, index) => {
+    if (
+      issue !== null &&
+      typeof issue === "object" &&
+      typeof (issue as DomainIssue).code === "string" &&
+      typeof (issue as DomainIssue).message === "string"
+    ) {
+      return issue as DomainIssue;
+    }
+    return makeIssue(
+      "invalid-issue",
+      "Issue entry is missing or malformed.",
+      `issues[${index}]`,
+    );
+  });
+  return dense.sort((a, b) => {
     const pathA = a.path ?? "";
     const pathB = b.path ?? "";
     if (pathA !== pathB) return pathA < pathB ? -1 : 1;

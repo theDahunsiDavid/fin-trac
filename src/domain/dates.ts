@@ -227,7 +227,8 @@ export function datesWithinMonth(
   if (!range.ok) return range;
   const issues: { code: string; message: string; path: string }[] = [];
   const included: IsoDate[] = [];
-  dates.forEach((date, index) => {
+  for (let index = 0; index < dates.length; index += 1) {
+    const date = dates[index] as unknown;
     const parsed = parseIsoDate(date, `dates[${index}]`);
     if (!parsed.ok) {
       for (const issue of parsed.issues) {
@@ -237,7 +238,7 @@ export function datesWithinMonth(
           path: issue.path ?? `dates[${index}]`,
         });
       }
-      return;
+      continue;
     }
     if (
       compareIsoDates(parsed.value, range.value.start) >= 0 &&
@@ -245,7 +246,7 @@ export function datesWithinMonth(
     ) {
       included.push(parsed.value);
     }
-  });
+  }
   if (issues.length > 0) {
     issues.sort((a, b) => {
       if (a.path !== b.path) return a.path < b.path ? -1 : 1;

@@ -20,6 +20,7 @@ import {
 } from "./planning";
 import type { CurrencyIncomeExpense } from "./projections";
 import { makeIssue, sortIssues, type DomainIssue, type DomainResult } from "./result";
+import { isJsonSafeValue } from "./safeValues";
 
 export type DecisionAssessment = "aligned" | "caution" | "conflicts-with-goal";
 
@@ -97,19 +98,6 @@ export interface DecisionReview {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isJsonSafe(value: unknown): boolean {
-  if (value === null || value === undefined) return true;
-  if (typeof value === "string" || typeof value === "boolean") return true;
-  if (typeof value === "number") return Number.isFinite(value);
-  if (Array.isArray(value)) return value.every(isJsonSafe);
-  if (isPlainObject(value)) {
-    const prototype = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) return false;
-    return Object.values(value).every(isJsonSafe);
-  }
-  return false;
 }
 
 function validateAssessment(
@@ -245,7 +233,7 @@ export function createDecisionContextSnapshot(
       ],
     };
   }
-  if (!isJsonSafe(value)) {
+  if (!isJsonSafeValue(value)) {
     return {
       ok: false,
       issues: [
@@ -304,7 +292,7 @@ export function createDecisionContextSnapshot(
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
 
   const accountBalances: AccountBalanceSummary[] = [];
-  (value.accountBalances as unknown[]).forEach((item, index) => {
+  Array.from(value.accountBalances as readonly unknown[]).forEach((item, index) => {
     const path = `context.accountBalances[${index}]`;
     if (!isPlainObject(item)) {
       issues.push(makeIssue("invalid-account-balance", "Account balance must be an object.", path));
@@ -342,7 +330,7 @@ export function createDecisionContextSnapshot(
   });
 
   const budgetStatuses: BudgetStatusSummary[] = [];
-  (value.budgetStatuses as unknown[]).forEach((item, index) => {
+  Array.from(value.budgetStatuses as readonly unknown[]).forEach((item, index) => {
     const path = `context.budgetStatuses[${index}]`;
     if (!isPlainObject(item)) {
       issues.push(makeIssue("invalid-budget-status", "Budget status must be an object.", path));
@@ -405,7 +393,13 @@ export function createDecisionContextSnapshot(
       );
     }
     const warnings: string[] = [];
-    if (!Array.isArray(item.warnings) || item.warnings.some((w) => typeof w !== "string")) {
+    const itemWarnings = Array.isArray(item.warnings)
+      ? Array.from(item.warnings as readonly unknown[])
+      : undefined;
+    if (
+      itemWarnings === undefined ||
+      itemWarnings.some((warning) => typeof warning !== "string")
+    ) {
       issues.push(
         makeIssue(
           "invalid-budget-status",
@@ -414,7 +408,7 @@ export function createDecisionContextSnapshot(
         ),
       );
     } else {
-      warnings.push(...(item.warnings as string[]));
+      warnings.push(...(itemWarnings as string[]));
       warnings.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     }
     if (
@@ -447,7 +441,7 @@ export function createDecisionContextSnapshot(
   });
 
   const goals: GoalProgress[] = [];
-  (value.goals as unknown[]).forEach((item, index) => {
+  Array.from(value.goals as readonly unknown[]).forEach((item, index) => {
     const path = `context.goals[${index}]`;
     if (!isPlainObject(item)) {
       issues.push(makeIssue("invalid-goal-summary", "Goal summary must be an object.", path));
@@ -498,7 +492,7 @@ export function createDecisionContextSnapshot(
   );
 
   const obligations: RecurringObligation[] = [];
-  (value.obligations as unknown[]).forEach((item, index) => {
+  Array.from(value.obligations as readonly unknown[]).forEach((item, index) => {
     const valid = validateRecurringObligation(
       item,
       `context.obligations[${index}]`,
@@ -514,7 +508,7 @@ export function createDecisionContextSnapshot(
   obligations.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
   const expectedIncome: ExpectedIncome[] = [];
-  (value.expectedIncome as unknown[]).forEach((item, index) => {
+  Array.from(value.expectedIncome as readonly unknown[]).forEach((item, index) => {
     const valid = validateExpectedIncome(
       item,
       `context.expectedIncome[${index}]`,
@@ -533,7 +527,7 @@ export function createDecisionContextSnapshot(
   });
 
   const recentCashFlow: CurrencyIncomeExpense[] = [];
-  (value.recentCashFlow as unknown[]).forEach((item, index) => {
+  Array.from(value.recentCashFlow as readonly unknown[]).forEach((item, index) => {
     const path = `context.recentCashFlow[${index}]`;
     if (!isPlainObject(item)) {
       issues.push(makeIssue("invalid-cash-flow", "Cash flow summary must be an object.", path));
@@ -570,7 +564,7 @@ export function createDecisionContextSnapshot(
   );
 
   const priorDecisions: DecisionReviewSummary[] = [];
-  (value.priorDecisions as unknown[]).forEach((item, index) => {
+  Array.from(value.priorDecisions as readonly unknown[]).forEach((item, index) => {
     const path = `context.priorDecisions[${index}]`;
     if (!isPlainObject(item)) {
       issues.push(makeIssue("invalid-prior-decision", "Prior decision summary must be an object.", path));
@@ -631,7 +625,7 @@ export function createDecisionContextSnapshot(
   });
 
   const exchangeRates: ExchangeRate[] = [];
-  (value.exchangeRates as unknown[]).forEach((item, index) => {
+  Array.from(value.exchangeRates as readonly unknown[]).forEach((item, index) => {
     const valid = validateExchangeRate(item, `context.exchangeRates[${index}]`);
     if (!valid.ok) issues.push(...valid.issues);
     else exchangeRates.push({ ...valid.value });
@@ -644,14 +638,30 @@ export function createDecisionContextSnapshot(
     return a.fetchedAt < b.fetchedAt ? -1 : a.fetchedAt > b.fetchedAt ? 1 : 0;
   });
 
+  const warnings: string[] = [];
+  const topLevelWarnings = Array.isArray(value.warnings)
+    ? Array.from(value.warnings as readonly unknown[])
+    : undefined;
+  if (
+    topLevelWarnings === undefined ||
+    topLevelWarnings.some((warning) => typeof warning !== "string")
+  ) {
+    issues.push(
+      makeIssue(
+        "invalid-context-snapshot",
+        "warnings must be an array of strings.",
+        "context.warnings",
+      ),
+    );
+  } else {
+    warnings.push(...(topLevelWarnings as string[]));
+    warnings.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  }
+
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };
   if (!asOfDate.ok || !month.ok || !reportingCurrency.ok || !generatedAt.ok) {
     return { ok: false, issues: sortIssues(issues) };
   }
-
-  const warnings = [...(value.warnings as string[])].sort((a, b) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  );
   return {
     ok: true,
     value: {
@@ -682,7 +692,7 @@ export function createDecisionReview(
       issues: [makeIssue("invalid-review", "Decision review must be an object.", "review")],
     };
   }
-  if (!isJsonSafe(value)) {
+  if (!isJsonSafeValue(value)) {
     return {
       ok: false,
       issues: [
@@ -707,9 +717,12 @@ export function createDecisionReview(
   );
   if (!purchase.ok) issues.push(...purchase.issues);
   validateAssessment(value.assessment, "review.assessment", issues);
+  const reasons = Array.isArray(value.reasons)
+    ? Array.from(value.reasons as readonly unknown[])
+    : undefined;
   if (
-    !Array.isArray(value.reasons) ||
-    value.reasons.some((reason) => typeof reason !== "string")
+    reasons === undefined ||
+    reasons.some((reason) => typeof reason !== "string")
   ) {
     issues.push(
       makeIssue(
@@ -737,7 +750,7 @@ export function createDecisionReview(
     createdAt: createdAt.value,
     proposedPurchase: purchase.value,
     assessment: value.assessment as DecisionAssessment,
-    reasons: [...(value.reasons as string[])],
+    reasons: [...(reasons as string[])],
     context: context.value,
     ...(outcome === undefined ? {} : { outcome }),
   };

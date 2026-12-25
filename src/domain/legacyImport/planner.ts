@@ -25,6 +25,7 @@ import {
   sortIssues,
   type DomainIssue,
 } from "../result";
+import { cloneJsonSafe } from "../safeValues";
 import {
   parseLegacyBackupTextForPlanning,
   type LegacyRawRecord,
@@ -178,20 +179,6 @@ function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function clonePlain<T>(value: T): T {
-  if (Array.isArray(value)) {
-    return value.map((item) => clonePlain(item)) as unknown as T;
-  }
-  if (value !== null && typeof value === "object") {
-    const result: Record<string, unknown> = {};
-    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
-      result[key] = clonePlain(nested);
-    }
-    return result as T;
-  }
-  return value;
-}
-
 function buildPreview(
   base: PreviewBase,
   counts: {
@@ -259,7 +246,7 @@ function extractBackup(
   if (!exportedAt.ok) issues.push(...exportedAt.issues);
   let transactions: readonly unknown[] = [];
   if (Array.isArray(backup.transactions)) {
-    transactions = backup.transactions;
+    transactions = Array.from(backup.transactions as readonly unknown[]);
   } else {
     issues.push(
       makeIssue(
@@ -271,7 +258,7 @@ function extractBackup(
   }
   let categories: readonly unknown[] = [];
   if (Array.isArray(backup.categories)) {
-    categories = backup.categories;
+    categories = Array.from(backup.categories as readonly unknown[]);
   } else {
     issues.push(
       makeIssue(
@@ -392,6 +379,14 @@ function analyzeCategories(
       else updatedAt = parsed.value;
     }
 
+    const clonedRaw = cloneJsonSafe(raw, `${path}.rawRecord`);
+    let rawRecord: LegacyRawRecord;
+    if (!clonedRaw.ok) {
+      categoryIssues.push(...clonedRaw.issues);
+      rawRecord = {};
+    } else {
+      rawRecord = clonedRaw.value as LegacyRawRecord;
+    }
     issues.push(...categoryIssues);
     analyses.push({
       legacyId,
@@ -399,7 +394,7 @@ function analyzeCategories(
       ...(color === undefined ? {} : { color }),
       ...(createdAt === undefined ? {} : { createdAt }),
       ...(updatedAt === undefined ? {} : { updatedAt }),
-      rawRecord: clonePlain(raw),
+      rawRecord,
       issues: categoryIssues,
     });
   }
@@ -625,9 +620,12 @@ function analyzeTransactions(
 
     let tags: string[] | undefined;
     if (record.tags !== undefined) {
+      const rawTags = Array.isArray(record.tags)
+        ? Array.from(record.tags as readonly unknown[])
+        : undefined;
       if (
-        !Array.isArray(record.tags) ||
-        record.tags.some((tag) => typeof tag !== "string")
+        rawTags === undefined ||
+        rawTags.some((tag) => typeof tag !== "string")
       ) {
         transactionIssues.push(
           makeIssue(
@@ -637,7 +635,7 @@ function analyzeTransactions(
           ),
         );
       } else {
-        tags = [...(record.tags as string[])];
+        tags = [...(rawTags as string[])];
       }
     }
 
@@ -651,6 +649,14 @@ function analyzeTransactions(
     if (!updated.ok) transactionIssues.push(...updated.issues);
     else legacyUpdatedAt = updated.value;
 
+    const clonedRawRecord = cloneJsonSafe(record, `${path}.rawRecord`);
+    let rawRecord: LegacyRawRecord;
+    if (!clonedRawRecord.ok) {
+      transactionIssues.push(...clonedRawRecord.issues);
+      rawRecord = {};
+    } else {
+      rawRecord = clonedRawRecord.value as LegacyRawRecord;
+    }
     issues.push(...transactionIssues);
 
     const issueCodes = [
@@ -690,7 +696,7 @@ function analyzeTransactions(
     analyses.push({
       legacyId,
       legacyIdValid,
-      rawRecord: clonePlain(record),
+      rawRecord,
       legacyType,
       legacyTypeText,
       currency,
@@ -771,28 +777,40 @@ function validateRequest(request: unknown): RequestValidation {
       "request.access.actorUserId",
     );
     if (!accessActor.ok) accessIssues.push(...accessActor.issues);
-    request.access.accounts.forEach((account, index) => {
+    const accessAccounts = Array.from(
+      request.access.accounts as readonly unknown[],
+    );
+    const accessWorkspaces = Array.from(
+      request.access.workspaces as readonly unknown[],
+    );
+    const accessMemberships = Array.from(
+      request.access.memberships as readonly unknown[],
+    );
+    const accessShares = Array.from(
+      request.access.shares as readonly unknown[],
+    );
+    accessAccounts.forEach((account, index) => {
       const valid = validateFinancialAccount(
         account,
         `request.access.accounts[${index}]`,
       );
       if (!valid.ok) accessIssues.push(...valid.issues);
     });
-    request.access.workspaces.forEach((workspace, index) => {
+    accessWorkspaces.forEach((workspace, index) => {
       const valid = validateWorkspace(
         workspace,
         `request.access.workspaces[${index}]`,
       );
       if (!valid.ok) accessIssues.push(...valid.issues);
     });
-    request.access.memberships.forEach((membership, index) => {
+    accessMemberships.forEach((membership, index) => {
       const valid = validateWorkspaceMembership(
         membership,
         `request.access.memberships[${index}]`,
       );
       if (!valid.ok) accessIssues.push(...valid.issues);
     });
-    request.access.shares.forEach((share, index) => {
+    accessShares.forEach((share, index) => {
       const valid = validateAccountShare(
         share,
         `request.access.shares[${index}]`,
@@ -809,7 +827,9 @@ function validateRequest(request: unknown): RequestValidation {
           ),
         );
       } else {
-        request.access.categories.forEach((category, index) => {
+        Array.from(
+          request.access.categories as readonly unknown[],
+        ).forEach((category, index) => {
           const valid = validateCategory(
             category,
             `request.access.categories[${index}]`,
@@ -828,7 +848,9 @@ function validateRequest(request: unknown): RequestValidation {
           ),
         );
       } else {
-        request.access.payees.forEach((payee, index) => {
+        Array.from(
+          request.access.payees as readonly unknown[],
+        ).forEach((payee, index) => {
           const valid = validatePayee(
             payee,
             `request.access.payees[${index}]`,
@@ -920,7 +942,9 @@ function validateRequest(request: unknown): RequestValidation {
     );
   } else {
     const seenDocIds = new Set<string>();
-    request.existingSourceDocuments.forEach((doc, index) => {
+    Array.from(
+      request.existingSourceDocuments as readonly unknown[],
+    ).forEach((doc, index) => {
       const valid = validateSourceDocument(
         doc,
         `request.existingSourceDocuments[${index}]`,
@@ -955,7 +979,9 @@ function validateRequest(request: unknown): RequestValidation {
     );
   } else {
     const seenCategoryIds = new Set<string>();
-    request.existingCategories.forEach((category, index) => {
+    Array.from(
+      request.existingCategories as readonly unknown[],
+    ).forEach((category, index) => {
       const valid = validateCategory(
         category,
         `request.existingCategories[${index}]`,
@@ -990,7 +1016,9 @@ function validateRequest(request: unknown): RequestValidation {
     );
   } else {
     const seenEntryIds = new Set<string>();
-    request.existingEntries.forEach((entry, index) => {
+    Array.from(
+      request.existingEntries as readonly unknown[],
+    ).forEach((entry, index) => {
       const valid = validateLedgerEntry(
         entry,
         `request.existingEntries[${index}]`,

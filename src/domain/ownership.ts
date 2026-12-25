@@ -381,7 +381,9 @@ function validateOptionalAliases(
     );
     return;
   }
-  value.forEach((alias, index) => {
+  const aliases = Array.from(value as unknown[]);
+  for (let index = 0; index < aliases.length; index += 1) {
+    const alias = aliases[index];
     if (!nonEmptyString(alias)) {
       issues.push(
         makeIssue(
@@ -391,7 +393,7 @@ function validateOptionalAliases(
         ),
       );
     }
-  });
+  }
 }
 
 export function validateCategory(
