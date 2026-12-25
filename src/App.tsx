@@ -12,6 +12,7 @@ import {
 } from "./components";
 
 import SyncControls from "./components/SyncControls";
+import { BackupButton, BackupModal } from "./features/backup";
 import { useTransactions } from "./features/transactions/hooks/useTransactions";
 import type { Transaction } from "./features/transactions/types";
 import { syncConfig } from "./services/sync/SyncConfig";
@@ -273,6 +274,7 @@ function DebugControls() {
 function App() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
+  const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [transactionType, setTransactionType] = useState<"credit" | "debit">(
     "debit",
   );
@@ -312,7 +314,14 @@ function App() {
     transactions,
     loading,
     addTransaction: addTransactionHook,
+    refreshTransactions,
   } = useTransactions();
+
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+
+  useEffect(() => {
+    if (!loading) setHasLoadedOnce(true);
+  }, [loading]);
 
   // Date range filtering
   const {
@@ -363,6 +372,14 @@ function App() {
     setIsSyncModalOpen(false);
   };
 
+  const handleBackupModalOpen = () => {
+    setIsBackupModalOpen(true);
+  };
+
+  const handleBackupModalClose = () => {
+    setIsBackupModalOpen(false);
+  };
+
   // Wrapper function to match TransactionModal's expected interface
   const addTransaction = async (
     transaction: Omit<Transaction, "id" | "createdAt" | "updatedAt">,
@@ -370,8 +387,9 @@ function App() {
     await addTransactionHook(transaction);
   };
 
-  // Show loading state while transactions are being fetched
-  if (loading) {
+  // Show loading state while transactions are first fetched. Later
+  // refreshes (e.g. after a backup restore) keep the UI mounted.
+  if (loading && !hasLoadedOnce) {
     return (
       <div className="min-h-screen bg-[#fbfdfb] banknote-paper p-4 flex items-center justify-center">
         <div className="text-gray-600">Loading...</div>
@@ -399,7 +417,7 @@ function App() {
           <section>
             {/*<h2 className="text-base font-medium mb-6">Dashboard</h2>*/}
 
-            <div className="flex items-center gap-6 mb-6">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3 mb-6">
               <DateRangeSelector
                 selectedRange={dateRange}
                 onRangeChange={setDateRange}
@@ -408,6 +426,9 @@ function App() {
               />
               <div className="flex-shrink-0">
                 <SyncButton onSyncClick={handleSyncModalOpen} />
+              </div>
+              <div className="flex-shrink-0">
+                <BackupButton onBackupClick={handleBackupModalOpen} />
               </div>
             </div>
 
@@ -496,6 +517,14 @@ function App() {
             // concern toast lands (scheduled from here so it also fires when
             // reduced-motion skips the visual entirely).
             scheduleDebitToast();
+          }}
+        />
+
+        <BackupModal
+          isOpen={isBackupModalOpen}
+          onClose={handleBackupModalClose}
+          onRestored={async () => {
+            await refreshTransactions();
           }}
         />
 
