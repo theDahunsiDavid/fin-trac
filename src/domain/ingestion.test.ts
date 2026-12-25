@@ -1,0 +1,440 @@
+import { describe, expect, it } from "vitest";
+import { reconcileObservations, promoteObservation, type IngestObservation, type SourceDocument } from "./ingestion";
+import type { AccessContext } from "./access";
+import type { FinancialAccount, Workspace, WorkspaceMembership } from "./ownership";
+import type { LedgerEntry } from "./ledger";
+
+const createdAt = "2025-01-01T00:00:00Z";
+
+const accounts: FinancialAccount[] = [
+  {
+    id: "acct-u1",
+    ownerUserId: "u1",
+    name: "U1 Bank",
+    kind: "bank",
+    currency: "NGN",
+    status: "active",
+    createdAt,
+  },
+  {
+    id: "acct-u2",
+    ownerUserId: "u2",
+    name: "U2 Bank",
+    kind: "bank",
+    currency: "NGN",
+    status: "active",
+    createdAt,
+  },
+];
+
+const workspaces: Workspace[] = [
+  {
+    id: "ws-1",
+    ownerUserId: "u2",
+    name: "Shared",
+    reportingCurrency: "NGN",
+    createdAt,
+  },
+];
+
+const memberships: WorkspaceMembership[] = [
+  {
+    id: "m-1",
+    workspaceId: "ws-1",
+    userId: "u1",
+    role: "member",
+    status: "active",
+    grantedAt: createdAt,
+  },
+];
+
+const access: AccessContext = {
+  actorUserId: "u1",
+  workspaces,
+  memberships,
+  accounts,
+  shares: [
+    {
+      id: "s-1",
+      accountId: "acct-u2",
+      workspaceId: "ws-1",
+      sharedByUserId: "u2",
+      access: "read",
+      sharedAt: createdAt,
+    },
+  ],
+};
+
+const documents: SourceDocument[] = [
+  {
+    id: "doc-1",
+    ownerUserId: "u1",
+    kind: "statement-csv",
+    receivedAt: createdAt,
+    createdAt,
+  },
+];
+
+function observation(
+  id: string,
+  overrides: Partial<IngestObservation> = {},
+): IngestObservation {
+  return {
+    id,
+    sourceDocumentId: "doc-1",
+    ownerUserId: "u1",
+    sourceRecordId: `rec-${id}`,
+    provider: "test-bank",
+    externalTransactionId: `ext-${id}`,
+    parserVersion: "1.0.0",
+    accountId: "acct-u1",
+    proposedKind: "expense",
+    direction: "outflow",
+    amount: { currency: "NGN", minorUnits: "1000" },
+    effectiveDate: "2025-01-10",
+    description: "Imported expense",
+    rawRecord: { original: true },
+    ...overrides,
+  };
+}
+
+function existingImportedEntry(
+  id: string,
+  provenance: Extract<LedgerEntry["provenance"], { kind: "import" }>,
+  overrides: Partial<LedgerEntry> = {},
+): LedgerEntry {
+  return {
+    id,
+    accountId: "acct-u1",
+    kind: "expense",
+    direction: "outflow",
+    amount: { currency: "NGN", minorUnits: "1000" },
+    effectiveDate: "2025-01-09",
+    description: "Existing imported",
+    recordedAt: createdAt,
+    createdBy: "u1",
+    provenance,
+    ...overrides,
+  };
+}
+
+describe("ingestion reconciliation", () => {
+  it("auto-promotes a valid owner observation and returns sorted decisions without mutating inputs", () => {
+    const observations = [
+      observation("obs-b", { amount: { currency: "NGN", minorUnits: "2000" } }),
+      observation("obs-a", { externalTransactionId: "ext-a", sourceRecordId: "rec-a" }),
+    ];
+    const snapshot = structuredClone(observations);
+    const result = reconcileObservations({
+      observations,
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value).toEqual([
+        {
+          observationId: "obs-a",
+          decision: "auto-promote",
+          reasons: [],
+          candidateEntryIds: [],
+        },
+        {
+          observationId: "obs-b",
+          decision: "auto-promote",
+          reasons: [],
+          candidateEntryIds: [],
+        },
+      ]);
+    }
+    expect(observations).toEqual(snapshot);
+  });
+
+  it("suppresses duplicates by source document record and by stable external identity", () => {
+    const existing = existingImportedEntry("e-existing", {
+      kind: "import",
+      sourceDocumentId: "doc-1",
+      observationId: "obs-old",
+      sourceRecordId: "rec-obs-a",
+      provider: "test-bank",
+      externalTransactionId: "ext-1",
+    });
+    const byRecord = reconcileObservations({
+      observations: [observation("obs-a")],
+      existingEntries: [existing],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access,
+    });
+    expect(byRecord.ok).toBe(true);
+    if (byRecord.ok) {
+      expect(byRecord.value[0]).toMatchObject({
+        decision: "duplicate",
+        reasons: ["duplicate-source-record"],
+      });
+    }
+
+    const byStableId = reconcileObservations({
+      observations: [
+        observation("obs-a", {
+          sourceRecordId: "rec-different",
+          externalTransactionId: "ext-1",
+        }),
+      ],
+      existingEntries: [existing],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access,
+    });
+    expect(byStableId.ok).toBe(true);
+    if (byStableId.ok) {
+      expect(byStableId.value[0]).toMatchObject({
+        decision: "duplicate",
+        reasons: ["duplicate-stable-id"],
+      });
+    }
+
+    const batch = reconcileObservations({
+      observations: [
+        observation("obs-a", { sourceRecordId: "rec-shared" }),
+        observation("obs-b", { sourceRecordId: "rec-shared" }),
+        observation("obs-c", {
+          sourceRecordId: "rec-c",
+          externalTransactionId: undefined,
+        }),
+      ],
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access,
+    });
+    expect(batch.ok).toBe(true);
+    if (batch.ok) {
+      expect(batch.value.map((item) => [item.observationId, item.decision])).toEqual([
+        ["obs-a", "auto-promote"],
+        ["obs-b", "duplicate"],
+        ["obs-c", "review"],
+      ]);
+      expect(batch.value[2].reasons).toEqual(["missing-stable-id"]);
+    }
+  });
+
+  it("routes missing stable IDs, transfer candidates, refund candidates, and unknown kinds to review", () => {
+    const result = reconcileObservations({
+      observations: [
+        observation("obs-missing-id", { externalTransactionId: undefined }),
+        observation("obs-transfer", { proposedKind: "transfer-candidate" }),
+        observation("obs-refund", { proposedKind: "refund-candidate" }),
+        observation("obs-unknown", { proposedKind: "unknown" }),
+      ],
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.map((item) => [item.observationId, item.reasons])).toEqual([
+        ["obs-missing-id", ["missing-stable-id"]],
+        ["obs-refund", ["refund-candidate"]],
+        ["obs-transfer", ["transfer-candidate"]],
+        ["obs-unknown", ["unknown-kind"]],
+      ]);
+      for (const decision of result.value) expect(decision.decision).toBe("review");
+    }
+  });
+
+  it("returns review with sorted candidate IDs for possible matches", () => {
+    const existingA = existingImportedEntry(
+      "e-b",
+      {
+        kind: "import",
+        sourceDocumentId: "doc-other",
+        observationId: "obs-old-b",
+        sourceRecordId: "rec-old-b",
+        provider: "other-bank",
+        externalTransactionId: "other-ext",
+      },
+      { effectiveDate: "2025-01-01" },
+    );
+    const existingB = existingImportedEntry(
+      "e-a",
+      {
+        kind: "import",
+        sourceDocumentId: "doc-other",
+        observationId: "obs-old-a",
+        sourceRecordId: "rec-old-a",
+        provider: "other-bank",
+        externalTransactionId: "other-ext-2",
+      },
+      { effectiveDate: "2025-01-02" },
+    );
+    const result = reconcileObservations({
+      observations: [observation("obs-a", { effectiveDate: "2025-01-10" })],
+      existingEntries: [existingA, existingB],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value[0]).toEqual({
+        observationId: "obs-a",
+        decision: "review",
+        reasons: ["possible-match"],
+        candidateEntryIds: ["e-a", "e-b"],
+      });
+    }
+  });
+
+  it("denies shared-read and foreign-owner observations without leaking candidates", () => {
+    const existingCandidate = existingImportedEntry("e-candidate", {
+      kind: "import",
+      sourceDocumentId: "doc-other",
+      observationId: "obs-old",
+      sourceRecordId: "rec-old",
+      provider: "other-bank",
+      externalTransactionId: "other-ext",
+    });
+    const sharedRead = reconcileObservations({
+      observations: [
+        observation("obs-shared", { accountId: "acct-u2" }),
+        observation("obs-foreign", { ownerUserId: "u2", accountId: "acct-u2" }),
+      ],
+      existingEntries: [existingCandidate],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access,
+    });
+    expect(sharedRead.ok).toBe(true);
+    if (sharedRead.ok) {
+      for (const decision of sharedRead.value) {
+        expect(decision).toMatchObject({
+          decision: "review",
+          reasons: ["access-denied"],
+          candidateEntryIds: [],
+        });
+      }
+    }
+
+    const missingAccount = reconcileObservations({
+      observations: [observation("obs-no-account", { accountId: undefined })],
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access,
+    });
+    expect(missingAccount.ok).toBe(true);
+    if (missingAccount.ok) {
+      expect(missingAccount.value[0]).toMatchObject({
+        decision: "review",
+        reasons: ["missing-account"],
+      });
+    }
+  });
+
+  it("rejects invalid observations deterministically", () => {
+    const invalid = reconcileObservations({
+      observations: [
+        observation("obs-a", {
+          amount: { currency: "NGN", minorUnits: "0" },
+          effectiveDate: "2025-02-29",
+        }),
+      ],
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      actorUserId: "u1",
+      access,
+    });
+    expect(invalid.ok).toBe(false);
+  });
+});
+
+describe("observation promotion", () => {
+  it("promotes an eligible observation into an immutable entry with import provenance", () => {
+    const obs = observation("obs-a", {
+      categoryId: "cat-food",
+      occurredAt: "2025-01-10T08:30:00+01:00",
+      postingDate: "2025-01-11",
+    });
+    const result = promoteObservation({
+      observation: obs,
+      entryId: "entry-1",
+      actorUserId: "u1",
+      access,
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      recordedAt: "2025-01-12T00:00:00Z",
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value).toEqual({
+        id: "entry-1",
+        accountId: "acct-u1",
+        kind: "expense",
+        direction: "outflow",
+        amount: { currency: "NGN", minorUnits: "1000" },
+        effectiveDate: "2025-01-10",
+        occurredAt: "2025-01-10T08:30:00+01:00",
+        postingDate: "2025-01-11",
+        description: "Imported expense",
+        categoryId: "cat-food",
+        recordedAt: "2025-01-12T00:00:00Z",
+        createdBy: "u1",
+        provenance: {
+          kind: "import",
+          sourceDocumentId: "doc-1",
+          observationId: "obs-a",
+          sourceRecordId: "rec-obs-a",
+          provider: "test-bank",
+          externalTransactionId: "ext-obs-a",
+        },
+      });
+    }
+  });
+
+  it("refuses review-only, duplicate, and shared-read promotions", () => {
+    const reviewOnly = promoteObservation({
+      observation: observation("obs-a", { externalTransactionId: undefined }),
+      entryId: "entry-1",
+      actorUserId: "u1",
+      access,
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      recordedAt: createdAt,
+    });
+    expect(reviewOnly.ok).toBe(false);
+
+    const existing = existingImportedEntry("e-existing", {
+      kind: "import",
+      sourceDocumentId: "doc-1",
+      observationId: "obs-old",
+      sourceRecordId: "rec-old",
+      provider: "test-bank",
+      externalTransactionId: "ext-obs-a",
+    });
+    const duplicate = promoteObservation({
+      observation: observation("obs-a"),
+      entryId: "entry-2",
+      actorUserId: "u1",
+      access,
+      existingEntries: [existing],
+      existingSourceDocuments: documents,
+      recordedAt: createdAt,
+    });
+    expect(duplicate.ok).toBe(false);
+
+    const sharedRead = promoteObservation({
+      observation: observation("obs-shared", { accountId: "acct-u2" }),
+      entryId: "entry-3",
+      actorUserId: "u1",
+      access,
+      existingEntries: [],
+      existingSourceDocuments: documents,
+      recordedAt: createdAt,
+    });
+    expect(sharedRead.ok).toBe(false);
+  });
+});
