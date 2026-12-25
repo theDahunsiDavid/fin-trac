@@ -7,8 +7,7 @@ import type { Transaction, Category } from "../../features/transactions/types";
  *
  * Establishes the IndexedDB database connection for FinTrac's local-first
  * personal finance tracking system. This database serves as the primary
- * storage layer for all financial data, enabling offline functionality
- * and providing the foundation for cross-device synchronization.
+ * storage layer for all financial data, enabling offline functionality.
  *
  * Why this database architecture was chosen:
  * - IndexedDB provides robust client-side storage for privacy-first design
@@ -21,7 +20,6 @@ import type { Transaction, Category } from "../../features/transactions/types";
  * - All financial data remains on user's device by default
  * - No server dependency for core functionality
  * - Data export/import under complete user control
- * - Optional sync only connects to user-controlled CouchDB instances
  */
 
 /**
@@ -50,13 +48,7 @@ import type { Transaction, Category } from "../../features/transactions/types";
  * - Date index enables chronological sorting and date-range queries
  * - Type index supports credit/debit filtering for balance calculations
  * - Category index enables category-based analytics and filtering
- * - UpdatedAt index supports sync operations and conflict resolution
- *
- * Sync integration considerations:
- * - Schema design compatible with CouchDB document structure
- * - UpdatedAt fields enable timestamp-based sync conflict resolution
- * - All fields designed for JSON serialization to CouchDB
- * - Index strategy supports efficient sync query patterns
+ * - UpdatedAt index supports change tracking and recent-record queries
  */
 export class FinTracDB extends Dexie {
   /** Transaction table for storing all financial transaction records */
@@ -83,7 +75,7 @@ export class FinTracDB extends Dexie {
    * - 'date': Chronological sorting and date-range filtering for transactions
    * - 'type': Credit/debit separation for balance calculations and analytics
    * - 'category': Category-based filtering and expense analysis
-   * - 'updatedAt': Sync operations and change tracking for conflict resolution
+   * - 'updatedAt': Change tracking and most-recent-record lookups
    * - 'name': Category lookup and duplicate prevention
    *
    * Performance considerations:
@@ -142,7 +134,6 @@ export class FinTracDB extends Dexie {
  * Usage throughout FinTrac:
  * - TransactionRepository uses this instance for all transaction operations
  * - CategoryRepository uses this instance for category management
- * - SyncService accesses this instance for data synchronization operations
  * - Test utilities can access this instance for data setup and teardown
  *
  * Connection management:

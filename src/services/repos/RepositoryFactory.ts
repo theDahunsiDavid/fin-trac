@@ -7,7 +7,7 @@ import { CategoryRepository } from "./CategoryRepository";
  * Repository Factory for FinTrac database operations
  *
  * This factory provides access to repository instances for transactions and categories.
- * Uses Dexie (IndexedDB) for local-first storage with custom CouchDB sync service.
+ * Uses Dexie (IndexedDB) for local-first storage.
  */
 
 export type DatabaseImplementation = "dexie";
@@ -59,7 +59,6 @@ export class RepositoryFactory {
   static async getImplementationInfo(): Promise<{
     current: DatabaseImplementation;
     available: DatabaseImplementation[];
-    environmentVariable: string | undefined;
     transactionRepository: {
       name: string;
       totalTransactions: number;
@@ -74,7 +73,6 @@ export class RepositoryFactory {
     return {
       current,
       available: ["dexie"],
-      environmentVariable: import.meta.env.VITE_USE_POUCHDB,
       transactionRepository: {
         ...repoInfo,
         implementation: "dexie",

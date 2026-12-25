@@ -39,12 +39,6 @@ describe('FinTrac Test Setup Integration', () => {
       expect(IDBKeyRange).toBeDefined();
     });
 
-    it('should have fetch polyfill available', () => {
-      expect(fetch).toBeDefined();
-      expect(Headers).toBeDefined();
-      expect(Request).toBeDefined();
-      expect(Response).toBeDefined();
-    });
   });
 
   describe('Mock Infrastructure', () => {
@@ -203,30 +197,6 @@ describe('FinTrac Test Setup Integration', () => {
     });
   });
 
-  describe('Network Testing Support', () => {
-    it('should support fetch mocking', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: vi.fn().mockResolvedValue({ data: 'test' })
-      });
-
-      global.fetch = mockFetch;
-
-      const response = await fetch('/api/test');
-      const data = await response.json();
-
-      expect(mockFetch).toHaveBeenCalledWith('/api/test');
-      expect(data).toEqual({ data: 'test' });
-    });
-
-    it('should support network error simulation', async () => {
-      const mockFetch = vi.fn().mockRejectedValue(new Error('Network error'));
-      global.fetch = mockFetch;
-
-      await expect(fetch('/api/test')).rejects.toThrow('Network error');
-    });
-  });
-
   describe('Test Data Generation', () => {
     it('should support deterministic random data', () => {
       // Mock Math.random for consistent test data
@@ -271,7 +241,7 @@ describe('FinTrac Test Setup Integration', () => {
       const testMetadata = {
         category: 'integration',
         importance: 'high',
-        dependencies: ['database', 'network']
+        dependencies: ['database']
       };
 
       expect(testMetadata.category).toBe('integration');
@@ -328,7 +298,6 @@ describe('FinTrac Test Setup Integration', () => {
         asyncSupport: true,
         reactTesting: true,
         indexedDbSupport: true,
-        networkMocking: true,
         timerMocking: true,
         coverageTracking: true
       };
@@ -362,22 +331,20 @@ describe('FinTrac Test Setup Integration', () => {
  *    - Bulk operations and performance
  *
  * ✅ Service Tests:
- *    - SyncService bidirectional synchronization (42 tests)
- *    - CouchDBClient API communication (extensive coverage)
+ *    - Backup export, preview, and validation
+ *    - Persistent storage request outcomes
  *    - Error handling and resilience
- *    - Network timeout and retry logic
  *
  * ✅ React Hook Tests:
- *    - useCouchDBSync hook functionality
+ *    - useTransactions hook functionality
  *    - State management and lifecycle
- *    - Auto-sync and manual operations
  *    - Error recovery scenarios
  *
  * ✅ Integration Tests:
  *    - Repository factory and dependency injection
  *    - Database schema validation
  *    - Cross-service communication
- *    - End-to-end sync workflows
+ *    - End-to-end backup restore workflows
  *
  * ✅ Performance Tests:
  *    - Large dataset handling
@@ -386,15 +353,14 @@ describe('FinTrac Test Setup Integration', () => {
  *    - Query performance benchmarks
  *
  * ✅ Edge Case Coverage:
- *    - Network failures and recovery
  *    - Data corruption scenarios
  *    - Concurrent user operations
  *    - Browser compatibility issues
  *
  * Test Infrastructure:
  * - Vitest test runner with jsdom environment
- * - IndexedDB polyfill for database testing
- * - Fetch polyfill for network operations
+ * - IndexedDB polyfill (fake-indexeddb) for database testing
+ * - jest-dom matchers for component testing
  * - React Testing Library for component testing
  * - Comprehensive mocking capabilities
  * - Code coverage reporting

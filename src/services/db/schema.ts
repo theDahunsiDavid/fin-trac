@@ -1,14 +1,16 @@
+import { LEGACY_CATEGORIES } from "./legacyCategories";
+
 /**
  * Database Schema Definitions for FinTrac Personal Finance Tracker
  *
  * Defines the core data models, validation rules, and type guards for FinTrac's
  * local-first personal finance tracking system. These schemas ensure data consistency
- * across IndexedDB (via Dexie.js) and CouchDB sync operations while providing
+ * in IndexedDB (via Dexie.js) while providing
  * strict type safety and validation for financial data integrity.
  *
  * Why this module exists:
  * - Financial data requires strict validation to prevent calculation errors
- * - Cross-device sync needs consistent data structures between storage systems
+ * - Consistent data structures keep storage and analytics aligned
  * - Type safety prevents runtime errors with sensitive financial information
  * - Validation schemas catch data corruption early in the data flow
  * - Default categories provide immediate usability for new users
@@ -20,21 +22,15 @@
  *
  * This is the primary data structure in FinTrac, representing all user financial
  * activity. Each transaction must maintain strict data integrity for accurate
- * financial tracking and reliable cross-device synchronization.
+ * financial tracking.
  *
  * Why this structure is designed this way:
- * - ID field enables consistent identification across devices during sync
+ * - ID field enables stable, unique identification of each transaction
  * - ISO date format ensures timezone-safe storage and consistent sorting
  * - Separate amount and currency fields support multi-currency tracking
  * - Credit/debit types enable proper double-entry accounting principles
- * - Timestamp fields support conflict resolution during sync operations
+ * - Timestamp fields support audit trails and change tracking
  * - Tags provide flexible categorization beyond primary category
- *
- * Sync considerations:
- * - All fields serialize consistently between IndexedDB and CouchDB
- * - UUID IDs prevent primary key conflicts during bidirectional sync
- * - ISO timestamps enable proper conflict resolution algorithms
- * - Required fields ensure data completeness across all devices
  *
  * Data integrity requirements:
  * - Amount must be positive number with max 2 decimal places
@@ -44,7 +40,7 @@
  * - Timestamps must be valid ISO datetime strings
  */
 export interface Transaction {
-  /** Unique identifier for cross-device sync (UUID format recommended) */
+  /** Unique identifier for the transaction (UUID format recommended) */
   id: string;
   /** Transaction date in ISO 8601 format (YYYY-MM-DD) for timezone safety */
   date: string;
@@ -62,7 +58,7 @@ export interface Transaction {
   tags?: string[];
   /** ISO datetime when transaction record was created (audit trail) */
   createdAt: string;
-  /** ISO datetime when transaction record was last modified (sync conflict resolution) */
+  /** ISO datetime when transaction record was last modified */
   updatedAt: string;
 }
 
@@ -94,7 +90,7 @@ export interface Category {
   color: string;
   /** ISO datetime when category record was created (audit trail) */
   createdAt?: string;
-  /** ISO datetime when category record was last modified (sync conflict resolution) */
+  /** ISO datetime when category record was last modified */
   updatedAt?: string;
 }
 
@@ -218,12 +214,12 @@ export const isValidCurrency = (currency: string): boolean => {
  * Validates date string format for consistent transaction date handling
  *
  * Ensures all transaction dates follow ISO 8601 format for reliable
- * parsing, sorting, and cross-device synchronization. Date consistency
+ * parsing, sorting, and consistent storage. Date consistency
  * is critical for accurate financial timeline tracking.
  *
  * Why strict date validation matters:
  * - Consistent date format enables reliable chronological sorting
- * - ISO format prevents timezone-related data corruption during sync
+ * - ISO format prevents timezone-related data corruption
  * - Valid dates ensure proper chart rendering and analytics
  * - Date validation prevents user input errors that break calculations
  *
@@ -231,7 +227,6 @@ export const isValidCurrency = (currency: string): boolean => {
  * - Transaction forms for date input validation
  * - Data import utilities for validating external date formats
  * - Chart components that depend on valid date ordering
- * - Sync operations that compare transaction timestamps
  *
  * Edge cases handled:
  * - Invalid date strings that match format but represent impossible dates
@@ -252,49 +247,14 @@ export const isValidDate = (date: string): boolean => {
 /**
  * Default category set for immediate FinTrac usability
  *
- * Provides a comprehensive starter set of financial categories that cover
- * common personal finance tracking needs. These categories enable immediate
- * productivity for new users while demonstrating the color-coding system.
- *
- * Why these specific categories were chosen:
- * - Cover the most common personal expense and income types
- * - Provide clear examples of FinTrac's categorization system
- * - Use distinct colors from the approved chart palette
- * - Enable immediate transaction tracking without setup overhead
- * - Demonstrate both expense (debit) and income (credit) categorization
- *
- * Color palette alignment:
- * - Uses colors from FinTrac's design system (emerald, blue, amber, rose)
- * - Ensures chart readability with distinct color choices
- * - Maintains accessibility with sufficient color contrast
- * - Provides visual consistency with other UI elements
- *
- * Category selection rationale:
- * - Food: Universal expense category for all users
- * - Transport: Common recurring expense for most lifestyles
- * - Entertainment: Discretionary spending for lifestyle tracking
- * - Shopping: General retail purchases and consumer goods
- * - Health: Medical and wellness expenses for comprehensive tracking
- * - Income: Primary credit category for salary and other income
- * - Bills: Recurring expenses like utilities and subscriptions
- * - Other: Catch-all category for uncategorized transactions
- *
- * Connects to:
- * - Database initialization scripts for new user setup
- * - Category repository for seeding default data
- * - User onboarding flows for immediate usability
- * - Chart components for demonstrating color-coded analytics
+ * Derived from the canonical legacy category list so the schema, repository,
+ * transaction form, and expense chart stay aligned on names and colors.
+ * Excludes IDs so generated records receive unique identifiers from the
+ * repository layer.
  */
-export const DEFAULT_CATEGORIES: Omit<Category, "id">[] = [
-  { name: "Food", color: "emerald-400" },
-  { name: "Transport", color: "blue-400" },
-  { name: "Entertainment", color: "amber-400" },
-  { name: "Shopping", color: "rose-400" },
-  { name: "Health", color: "green-400" },
-  { name: "Income", color: "emerald-600" },
-  { name: "Bills", color: "red-400" },
-  { name: "Other", color: "gray-400" },
-];
+export const DEFAULT_CATEGORIES: Omit<Category, "id">[] = LEGACY_CATEGORIES.map(
+  ({ name, color }) => ({ name, color }),
+);
 
 /**
  * Input type for creating new transactions without generated fields
@@ -305,7 +265,7 @@ export const DEFAULT_CATEGORIES: Omit<Category, "id">[] = [
  * setting system-managed fields.
  *
  * Why this type is structured this way:
- * - Excludes ID which must be generated by the system for sync safety
+ * - Excludes ID which must be generated by the system
  * - Excludes timestamps which are automatically managed by repositories
  * - Includes all user-controllable fields for complete transaction data
  * - Provides type safety for form submission and validation
@@ -338,7 +298,7 @@ export type CategoryInput = Omit<Category, "id">;
  * trail integrity, while updatedAt is managed by the repository layer.
  *
  * Why these fields are protected:
- * - ID must remain constant for sync consistency across devices
+ * - ID must remain constant to keep record references stable
  * - CreatedAt preserves original transaction creation time for audit trails
  * - UpdatedAt is automatically managed by repository update operations
  *
@@ -346,7 +306,6 @@ export type CategoryInput = Omit<Category, "id">;
  * - Transaction edit forms for partial field updates
  * - Repository update methods for safe transaction modification
  * - Bulk edit operations that modify multiple transactions
- * - Sync conflict resolution for merging transaction changes
  */
 export type TransactionUpdate = Partial<Omit<Transaction, "id" | "createdAt">>;
 

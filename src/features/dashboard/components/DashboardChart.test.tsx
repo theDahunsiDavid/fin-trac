@@ -120,9 +120,27 @@ describe('DashboardChart', () => {
     const data = JSON.parse(chart.getAttribute('data-data') || '[]');
 
     expect(data).toEqual([
-      { date: new Date('2023-01-01').toLocaleDateString(), amount: 500 },
-      { date: new Date('2023-01-02').toLocaleDateString(), amount: 400 },
-      { date: new Date('2023-01-03').toLocaleDateString(), amount: 700 },
+      {
+        date: new Date('2023-01-01').toLocaleDateString(),
+        dateTime: new Date('2023-01-01').toLocaleString(),
+        amount: 500,
+        transactionIndex: 0,
+        description: 'Income',
+      },
+      {
+        date: new Date('2023-01-02').toLocaleDateString(),
+        dateTime: new Date('2023-01-02').toLocaleString(),
+        amount: 400,
+        transactionIndex: 1,
+        description: 'Expense',
+      },
+      {
+        date: new Date('2023-01-03').toLocaleDateString(),
+        dateTime: new Date('2023-01-03').toLocaleString(),
+        amount: 700,
+        transactionIndex: 2,
+        description: 'Income 2',
+      },
     ]);
   });
 

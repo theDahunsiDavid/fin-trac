@@ -1,6 +1,6 @@
 # FinTrac - Personal Finance Tracker
 
-A privacy-friendly, local-first personal finance tracker Progressive Web App (PWA) built with AI-assisted development practices.
+A privacy-friendly, local-first personal finance tracker web app built with AI-assisted development practices.
 
 ## Table of Contents
 
@@ -22,7 +22,6 @@ A privacy-friendly, local-first personal finance tracker Progressive Web App (PW
 ### Prerequisites
 - Node.js (v18 or higher)
 - npm
-- Docker (optional, for CouchDB sync functionality)
 
 ### Setup & Installation
 
@@ -37,179 +36,14 @@ A privacy-friendly, local-first personal finance tracker Progressive Web App (PW
    npm install
    ```
 
-3. **Set up CouchDB (Optional - for multi-device sync):**
-
-   The application works fully offline without CouchDB. Set this up only if you want cross-device synchronization.
-
-   **Option A: Using Docker (Recommended)**
-   ```bash
-   # Install Docker
-   sudo pacman -S docker docker-compose # On Arch Linux. For other distros, use the appropriate package manager.
-   sudo systemctl start docker
-   sudo systemctl enable docker
-
-   # Run CouchDB container
-   docker run -d \
-     --name fintrac-couchdb \
-     -p 5984:5984 \
-     -e COUCHDB_USER=admin \
-     -e COUCHDB_PASSWORD=password \
-     -v couchdb-data:/opt/couchdb/data \
-     couchdb:3.3
-   ```
-
-   **Managing CouchDB Container:**
-
-   Once you've created the container, you can use these commands to manage it:
-
-   ```bash
-   # Check container status (running and stopped)
-   docker ps -a
-
-   # Start existing container (if stopped)
-   docker start fintrac-couchdb
-
-   # Stop running container
-   docker stop fintrac-couchdb
-
-   # Restart container (if running)
-   docker restart fintrac-couchdb
-
-   # View container logs
-   docker logs fintrac-couchdb
-
-   # Remove container completely (data will be preserved in volume)
-   docker rm fintrac-couchdb
-   ```
-
-   **Option B: Direct Installation**
-   ```bash
-   # Arch Linux
-   sudo pacman -S couchdb # For other distros, use the appropriate package manager.
-   sudo systemctl start couchdb
-   sudo systemctl enable couchdb
-
-   # Then run the CouchDB container as outlined in Option A above.
-   ```
-
-4. **Configure CouchDB (If you want to use sync):**
-
-   **Step 1: Access CouchDB Admin Interface**
-   ```bash
-   # Open in browser
-   http://localhost:5984/_utils
-   ```
-
-   **Step 2: Set up Admin User**
-   - Click "Setup" if this is first time setup
-   - Choose "Single Node Setup"
-   - Create admin user (username: `admin`, password: `password`)
-   - Or if already set up, login with your admin credentials
-
-   **Step 3: Enable CORS (Required for browser access)**
-
-   Navigate to Configuration → CORS or use curl:
-   ```bash
-   # Enable CORS
-   curl -X PUT http://admin:password@localhost:5984/_node/_local/_config/httpd/enable_cors -d '"true"'
-   curl -X PUT http://admin:password@localhost:5984/_node/_local/_config/cors/origins -d '"*"'
-   curl -X PUT http://admin:password@localhost:5984/_node/_local/_config/cors/credentials -d '"true"'
-   curl -X PUT http://admin:password@localhost:5984/_node/_local/_config/cors/methods -d '"GET, PUT, POST, HEAD, DELETE"'
-   curl -X PUT http://admin:password@localhost:5984/_node/_local/_config/cors/headers -d '"accept, authorization, content-type, origin, referer, x-csrf-token"'
-   ```
-
-   **Step 4: Create FinTrac Database**
-   ```bash
-   # Create the database (or it will be created automatically by the app)
-   curl -X PUT http://admin:password@localhost:5984/fintrac
-   ```
-
-5. **Configure Environment Variables (If using sync):**
-
-   Create a `.env` file in the project root with your CouchDB configuration:
-
-   ```bash
-   # Core CouchDB Configuration
-   VITE_SYNC_ENABLED=true
-   VITE_COUCHDB_URL=http://localhost:5984
-   VITE_COUCHDB_DATABASE=fintrac
-   VITE_COUCHDB_USERNAME=admin
-   VITE_COUCHDB_PASSWORD=password
-
-   # Sync Behavior Settings
-   VITE_SYNC_AUTO_START=false
-   VITE_SYNC_BIDIRECTIONAL=true
-   VITE_SYNC_DOWNLOAD_ONLY=false
-   VITE_SYNC_UPLOAD_ONLY=false
-
-   # Performance Tuning
-   VITE_SYNC_INTERVAL=30000
-   VITE_SYNC_BATCH_SIZE=50
-
-   # Conflict Resolution
-   VITE_SYNC_CONFLICT_RESOLUTION=remote-wins
-   ```
-
-   <br>
-
-   **Environment Variable Reference:**
-
-   | Variable | Default | Description |
-   |----------|---------|-------------|
-   | `VITE_SYNC_ENABLED` | `false` | Master switch to enable/disable sync functionality |
-   | `VITE_COUCHDB_URL` | `http://localhost:5984` | CouchDB server URL |
-   | `VITE_COUCHDB_DATABASE` | `fintrac` | Database name (must be lowercase) |
-   | `VITE_COUCHDB_USERNAME` | - | Admin username for authentication |
-   | `VITE_COUCHDB_PASSWORD` | - | Admin password for authentication |
-   | `VITE_SYNC_AUTO_START` | `false` | Start sync automatically when app loads |
-   | `VITE_SYNC_BIDIRECTIONAL` | `true` | Enable two-way sync (upload + download) |
-   | `VITE_SYNC_DOWNLOAD_ONLY` | `false` | Only download changes from server |
-   | `VITE_SYNC_UPLOAD_ONLY` | `false` | Only upload changes to server |
-   | `VITE_SYNC_INTERVAL` | `30000` | Auto-sync interval in milliseconds |
-   | `VITE_SYNC_BATCH_SIZE` | `50` | Number of documents per sync batch |
-   | `VITE_SYNC_CONFLICT_RESOLUTION` | `remote-wins` | How to handle conflicts: `remote-wins`, `local-wins`, `manual` |
-
-   **Example Configurations:**
-
-   *Development (Local CouchDB):*
-   ```bash
-   VITE_SYNC_ENABLED=true
-   VITE_COUCHDB_URL=http://localhost:5984
-   VITE_COUCHDB_USERNAME=admin
-   VITE_COUCHDB_PASSWORD=password
-   ```
-
-   *Production (Remote CouchDB - Network IP):*
-   ```bash
-   VITE_SYNC_ENABLED=true
-   VITE_COUCHDB_URL=http://192.168.1.100:5984 # Replace with your local network IP address followed by port 5984
-   VITE_COUCHDB_USERNAME=your-username
-   VITE_COUCHDB_PASSWORD=your-secure-password
-   VITE_SYNC_AUTO_START=true
-   ```
-
-   *Production (Remote CouchDB - Domain):*
-   ```bash
-   VITE_SYNC_ENABLED=true
-   VITE_COUCHDB_URL=https://your-couchdb-server.com
-   VITE_COUCHDB_USERNAME=your-username
-   VITE_COUCHDB_PASSWORD=your-secure-password
-   VITE_SYNC_AUTO_START=true
-   ```
-
-   *Offline-Only (No Sync):*
-   ```bash
-   VITE_SYNC_ENABLED=false
-   ```
-
-6. **Start the development server:**
+3. **Start the development server:**
 
    **For local development only:**
    ```bash
    npm run dev
    ```
 
-   **For mobile device access (recommended for PWA testing):**
+   **For mobile device access:**
    ```bash
    npm run dev -- --host
    ```
@@ -220,7 +54,7 @@ A privacy-friendly, local-first personal finance tracker Progressive Web App (PW
    ➜  Network: http://192.168.1.xxx:5173/
    ```
 
-7. **Open your browser:**
+4. **Open your browser:**
 
    **Desktop access:**
    Navigate to `http://localhost:5173` to view the application.
@@ -235,14 +69,10 @@ A privacy-friendly, local-first personal finance tracker Progressive Web App (PW
       ```
    3. **Open on mobile browser:**
       Navigate to `http://YOUR_IP_ADDRESS:5173` (e.g., `http://192.168.1.100:5173`)
-   4. **Install as PWA** (optional):
-      - Chrome/Safari: Look for "Add to Home Screen" or "Install App" prompt
-      - Test offline functionality and mobile responsiveness
 
    **Troubleshooting Mobile Access:**
    - **Firewall**: Ensure port 5173 is open on your development machine
    - **Network**: Both devices must be on the same local network
-   - **HTTPS**: Some PWA features require HTTPS (use ngrok for testing if needed)
 
 ### Available Scripts
 
@@ -264,21 +94,21 @@ Now that you have FinTrac running, here's how to use the application:
 
 1. **Open the application** in your browser at `http://localhost:5173`
 
-2. **Handle sync connection errors** (if you see them):
-   - If you see an error message like "CouchDB connection failed" or similar sync-related errors, click the **"Clear"** link next to the error message
-   - This clears any cached connection attempts and allows you to use the app offline-first
+2. No account, server, or environment configuration is required — FinTrac runs fully locally in your browser using IndexedDB.
 
 ### Adding Your First Transaction
 
 1. **Add a transaction** by clicking either:
-   - **"Inflow"** button (top right) - for income/money coming in
-   - **"Spend"** button (top right) - for expenses/money going out
+   - **"We're Rich!"** button (top right) - for income/money coming in
+   - **"Poverty"** button (top right) - for expenses/money going out
 
 2. **Fill out the transaction form**:
    - **Description**: What the transaction was for (e.g., "Grocery shopping", "Salary")
    - **Amount**: How much money (e.g., 50.00)
-   - **Category**: Select from predefined categories or create a custom one
-   - **Date**: Defaults to today, but you can change it
+   - **Type**: Credit or debit (pre-selected by the button you clicked)
+   - **Category**: Select from the predefined categories
+
+   Date and currency are set automatically; the form does not currently support editing the date or creating custom categories.
 
 3. **Save the transaction** - click "Add Transaction"
 
@@ -287,23 +117,26 @@ Now that you have FinTrac running, here's how to use the application:
    - The line chart shows trends over time
    - Balance summary shows total income, expenses, and net balance
 
-### Using Sync (If Configured)
+### Backup & Restore
 
-If you've set up CouchDB sync, click the gear icon next to the date-range selector to reveal the sync controls modal:
+FinTrac stores data only in this browser profile's IndexedDB. To preserve or move your data, use the **Backup & Restore** button in the toolbar:
 
-1. **Manual sync**: Click the **"Sync Now"** button to sync your data with CouchDB
-2. **Monitor sync status**: Watch for sync indicators showing upload/download progress
-3. **Automatic sync**: If enabled in your `.env` file, sync will happen automatically at regular intervals
+1. **Export backup**: Downloads a `fintrac-legacy-backup` v1 JSON file containing your transactions and categories. Backups are not encrypted — store them safely.
+2. **Restore backup**: Restores a previously exported backup into a **fresh, empty database** only. Restore is rejected when the database already has data. The app refreshes automatically after a successful restore.
+
+### Persistent Storage
+
+On startup, FinTrac asks the browser for persistent storage (`navigator.storage.persist()`) on a best-effort basis so IndexedDB is less likely to be evicted under storage pressure. Granting or denying this request does not affect app functionality, and it is **not** a backup — export a backup regularly if the data matters to you.
 
 ### Working Offline
 
 - **Full offline capability**: The app works completely without an internet connection
 - **Data persistence**: All your data is stored locally and survives browser restarts
-- **PWA installation**: Install the app on your device using "Add to Home Screen" for a native app experience
+- **Not a PWA yet**: no web app manifest or service worker is included, so browser "Install App" prompts are not available
 
 ### Troubleshooting Common Issues
 
-- **Sync errors**: Click "Clear" next to error messages and ensure CouchDB is running
+- **Data missing after clearing browser data**: Clearing site data removes IndexedDB; restore a previously exported backup into the fresh empty database
 - **Empty charts**: Add a few transactions with different categories to see meaningful visualizations
 - **Mobile access**: Ensure both devices are on the same WiFi network when using `npm run dev -- --host`
 
@@ -314,7 +147,7 @@ If you've set up CouchDB sync, click the gear icon next to the date-range select
 ### Core Features (Completed)
 - **Transaction Management**
   - [x] Add income/expense transactions manually
-  - [x] Transaction fields: date, description, amount, currency, type (credit/debit), category, tags
+  - [x] Transaction fields: description, amount, type, category (date, currency, ID, and timestamps generated automatically)
   - [x] Form validation and error handling
   - [ ] Edit and delete existing transactions
 
@@ -327,9 +160,10 @@ If you've set up CouchDB sync, click the gear icon next to the date-range select
 
 - **Local-First Storage**
   - [x] All data stored locally using IndexedDB via Dexie
-  - [x] Custom bidirectional sync with CouchDB
   - [x] Offline-first functionality
   - [x] Data persistence across browser sessions
+  - [x] Manual legacy backup export and empty-database restore (`fintrac-legacy-backup` v1)
+  - [x] Best-effort browser persistent storage request (not a backup)
 
 - **Category Management**
   - [x] Predefined categories (Food, Transport, Entertainment, etc.)
@@ -337,12 +171,9 @@ If you've set up CouchDB sync, click the gear icon next to the date-range select
   - [ ] Color-coded categories for visual distinction
 
 ### Advanced Features (In Progress)
-- **Multi-device Sync**
-  - [x] Phase 1: One-way sync (upload local changes to CouchDB)
-  - [x] Phase 2: Bidirectional sync (download remote changes)
-  - [ ] Phase 3: Advanced conflict detection and resolution
-  - [ ] Phase 4: Real-time sync with WebSocket/SSE
-  - [ ] Phase 5: Selective sync and optimization
+- **Multi-device Sync** (not implemented)
+  - Legacy CouchDB synchronization has been removed from the app and must not be reintroduced
+  - A future encrypted backend sync design is outlined in `logs/rethink.md`; it is not implemented yet
 
 - **Enhanced UX**
   - [x] Loading states and error handling
@@ -351,7 +182,7 @@ If you've set up CouchDB sync, click the gear icon next to the date-range select
   - [ ] Dark mode support
 
 ### Future Enhancements
-- Import/export functionality (CSV, JSON)
+- CSV import/export (beyond the existing legacy backup export/restore)
 - Budget tracking and alerts
 - Receipt photo attachment
 - Advanced filtering and search
@@ -369,8 +200,7 @@ If you've set up CouchDB sync, click the gear icon next to the date-range select
 - **Tailwind CSS** - Utility-first CSS framework for rapid styling
 
 ### Data & Storage
-- **Dexie.js** - Primary local database using IndexedDB with custom CouchDB sync
-- **CouchDB** - Remote database for multi-device synchronization (optional, via custom HTTP client)
+- **Dexie.js** - Local IndexedDB database for offline-first records
 
 ### Visualization
 - **Recharts** - React chart library for interactive data visualization
@@ -401,14 +231,15 @@ fin-trac/
 │   │   ├── transactions/   # Transaction management
 │   │   │   ├── components/ # Transaction-specific components
 │   │   │   └── hooks/      # Transaction-related hooks
+│   │   ├── backup/         # Legacy backup export/restore UI
 │   │   └── dashboard/      # Analytics and visualization
 │   │       ├── components/ # Chart and summary components
 │   │       └── hooks/      # Dashboard data processing hooks
 │   ├── services/           # External services and utilities
-│   │   ├── db/            # Dexie database configuration and schema
+│   │   ├── backup/        # Legacy backup export/restore format and service
+│   │   ├── db/            # Dexie database configuration, schema, and legacy category defaults
 │   │   ├── repos/         # Data access repositories (CRUD operations)
-│   │   ├── sync/          # CouchDB synchronization services
-│   │   └── utils/         # Utility functions (currency, date, UUID, validation)
+│   │   └── utils/         # Utility functions (currency, date, UUID, validation, persistent storage)
 │   ├── hooks/             # Shared custom hooks
 │   ├── test/              # Test utilities and setup
 │   └── assets/            # Static assets (images, icons)
@@ -434,16 +265,16 @@ fin-trac/
 
 ### Local-First Approach
 FinTrac prioritizes local data storage and offline functionality:
-- All user data remains on device by default
-- Sync is optional and user-controlled
-- No external dependencies for core functionality
+- All user data remains on the device in IndexedDB
+- Manual legacy backup export/restore is the only way data moves out of the browser
+- No backend, account, or external service is required
 - Privacy-by-design architecture
 
 ### Data Flow Architecture
 ```
 UI Components → Custom Hooks → Repository Layer → Dexie.js → IndexedDB
                                       ↓
-                              Custom CouchDB Sync Service → Remote CouchDB
+                         Legacy Backup Export / Restore (manual JSON file)
 ```
 
 ### Component Architecture
@@ -453,10 +284,10 @@ UI Components → Custom Hooks → Repository Layer → Dexie.js → IndexedDB
 - **Service layer** for external integrations and utilities
 
 ### System Boundaries
-- **Frontend-only architecture** - No backend server required
-- **Progressive Web App** - Installable, offline-capable
+- **Frontend-only architecture** - No backend server or environment variables required
+- **Offline-capable web app** - runs without a network; PWA install is not yet supported
 - **Local-first storage** - IndexedDB via Dexie
-- **Optional cloud sync** - CouchDB for multi-device access
+- **Manual data portability** - Legacy backup export and fresh empty-database restore
 
 ### Performance & Optimization
 - **Tree shaking** enabled via Vite
@@ -531,29 +362,7 @@ describe('TransactionForm', () => {
 
 ### Advanced Setup Options
 
-**For detailed CouchDB troubleshooting, alternative installation methods, or production deployment configurations, see the full setup guide in the Quick Start section above.**
-
-#### Troubleshooting
-
-**CORS Errors:**
-```bash
-# Verify CORS is enabled
-curl http://localhost:5984/_node/_local/_config/httpd/enable_cors
-# Should return: "true"
-```
-
-**Authentication Issues:**
-```bash
-# Test admin credentials
-curl -u admin:password http://localhost:5984/_session
-```
-
-**Connection Issues:**
-```bash
-# Test CouchDB is running
-curl http://localhost:5984/
-# Should return CouchDB welcome message
-```
+FinTrac requires no environment variables and no external services. The planned future architecture is documented in `logs/rethink.md`; current releases stay local-first with manual backup/restore.
 
 <br>
 
@@ -601,11 +410,10 @@ The app is deployed to Vercel (free tier) as a static site and auto-deploys from
 3. **Deploy automatically** on main branch commits
 
 ### Environment Configuration
-- **No environment variables required** for core functionality — sync is disabled by default and the app runs fully offline/local on IndexedDB
-- Optionally add `VITE_SYNC_ENABLED=false` in Vercel project settings to make the sync-disabled default explicit
-- **To enable sync in production**: set `VITE_SYNC_ENABLED=true` plus `VITE_COUCHDB_URL`, `VITE_COUCHDB_DATABASE`, `VITE_COUCHDB_USERNAME`, `VITE_COUCHDB_PASSWORD` as Vercel environment variables, pointing at a public CouchDB/Cloudant instance — note CouchDB itself cannot run on Vercel
-- Local `.env` files are gitignored, so configure variables in the **Vercel dashboard** (Project → Settings → Environment Variables), not in the repo
-- **PWA manifest/service worker**: not yet included — offline persistence currently relies on IndexedDB
+- **No environment variables required** — the current app runs fully offline/local on IndexedDB
+- Legacy CouchDB sync has been removed; obsolete sync/CouchDB environment variables should be removed from deployment settings
+- Local `.env` files are gitignored; never commit secrets
+- **PWA manifest/service worker**: not yet included — offline persistence relies on IndexedDB and the best-effort persistent storage request
 
 ## Project Goals & AI Integration
 
@@ -636,13 +444,13 @@ FinTrac is a capstone project for the AI for Developers II program that demonstr
 - **Individuals** seeking simple, private expense tracking
 - **Privacy-conscious users** who prefer local data storage
 - **Users** wanting offline-capable financial tools
-- **Multi-device users** requiring optional cloud synchronization
+- **Users** who want to move data between browsers using manual backup files
 
 **Key User Flows:**
 1. **Quick Transaction Entry**: Add expense/income in under 30 seconds
 2. **Visual Insights**: View spending patterns through interactive charts
-3. **Data Management**: Edit, delete, and categorize transactions
-4. **Sync Setup**: Optional CouchDB configuration for multi-device access
+3. **Data Management**: Add transactions, and export or restore backups
+4. **Backup & Restore**: Export a JSON backup and restore it into a fresh browser profile
 
 <br>
 
@@ -650,10 +458,10 @@ FinTrac is a capstone project for the AI for Developers II program that demonstr
 
 ### Completed Deliverables
 1. **Production-Ready Application**
-   - Fully functional finance tracker PWA
+   - Fully functional finance tracker web app
    - Responsive design for all screen sizes
    - Offline-capable with local data persistence
-   - Optional cloud synchronization
+   - Manual legacy backup export and empty-database restore
 
 2. **Comprehensive Source Code**
    - Well-structured, maintainable codebase

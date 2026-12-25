@@ -197,6 +197,31 @@ describe('TransactionForm', () => {
     expect(screen.getAllByRole('combobox')[1]).toHaveValue('Food'); // reset to default
   });
 
+  it('renders exactly the canonical category options in order', () => {
+    render(
+      <TransactionForm
+        addTransaction={mockAddTransaction}
+        onComplete={mockOnComplete}
+      />
+    );
+
+    const categorySelect = screen.getAllByRole('combobox')[1];
+    const options = Array.from(categorySelect.querySelectorAll('option')).map(
+      (option) => option.value
+    );
+    expect(options).toEqual([
+      'Food',
+      'Transport',
+      'Entertainment',
+      'Software Engineering',
+      'Hygiene',
+      'Health',
+      'Car Fuel',
+      'Other',
+    ]);
+    expect(categorySelect).toHaveValue('Food');
+  });
+
   it('uses initialType prop', () => {
     render(
       <TransactionForm

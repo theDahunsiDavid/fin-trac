@@ -24,12 +24,11 @@ dist-ssr
 # Test coverage
 coverage
 
-# CouchDB data files
-couchdb/
-*.couch
-
 # Deployment
 .vercel/
+
+# Local tooling artifacts
+.ua/
 
 # Editor directories and files
 .vscode/*

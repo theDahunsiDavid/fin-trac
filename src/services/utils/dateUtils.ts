@@ -2,23 +2,22 @@
  * Date Utility Functions for FinTrac Personal Finance Tracker
  *
  * Provides consistent date handling across FinTrac's local-first architecture.
- * These utilities ensure date consistency between local IndexedDB storage and
- * remote CouchDB sync, while providing user-friendly date formatting for the UI.
+ * These utilities ensure date consistency in local IndexedDB storage, while
+ * providing user-friendly date formatting for the UI.
  *
  * Why this module exists:
- * - FinTrac stores all dates in ISO 8601 format for sync consistency
+ * - FinTrac stores all dates in ISO 8601 format for consistent serialization
  * - Users need localized date displays in their preferred format
- * - Cross-device sync requires standardized date serialization
  * - Charts and analytics need consistent date parsing for grouping
- * - Transaction timestamps must be preserved accurately across sync operations
+ * - Transaction timestamps must be preserved accurately
  */
 
 /**
  * Formats an ISO date string into a localized date string for display
  *
  * This is the primary date display function in FinTrac, converting stored ISO dates
- * into user-friendly formats. Since FinTrac stores all dates in ISO 8601 format
- * for sync consistency, this function bridges the gap between storage and presentation.
+ * into user-friendly formats. Since FinTrac stores all dates in ISO 8601 format,
+ * this function bridges the gap between storage and presentation.
  *
  * Why this function is critical in FinTrac:
  * - Transactions display dates in user's preferred locale/format
@@ -57,19 +56,15 @@ export const formatDate = (date: string): string => {
  *
  * Provides full timestamp formatting for detailed views and audit trails in FinTrac.
  * This is essential for showing creation/modification times and supporting user
- * confidence in data synchronization across devices.
+ * confidence in local data records.
  *
  * Why this function is needed in FinTrac:
  * - Transaction metadata displays (created/updated timestamps)
- * - Sync debugging and conflict resolution interfaces
  * - Detailed transaction views with full temporal context
  * - Audit trails for understanding when data changes occurred
- * - User verification that sync operations completed successfully
  *
  * Connects to:
  * - Transaction detail modals showing creation/update times
- * - Sync status components displaying last sync timestamps
- * - Debug views for troubleshooting sync conflicts
  * - Data export features that include full timestamps
  *
  * Assumptions:

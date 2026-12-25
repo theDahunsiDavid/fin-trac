@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import App from "./App";
@@ -28,15 +28,6 @@ vi.mock("./components", () => ({
     <div>{children}</div>
   ),
   DateRangeSelector: () => <div data-testid="date-range" />,
-  SyncButton: ({ onSyncClick }: { onSyncClick: () => void }) => (
-    <button type="button" onClick={onSyncClick}>
-      Sync
-    </button>
-  ),
-}));
-
-vi.mock("./components/SyncControls", () => ({
-  default: () => <div data-testid="sync-controls" />,
 }));
 
 vi.mock("./features/transactions/hooks/useTransactions", () => ({
@@ -56,18 +47,6 @@ vi.mock("./hooks/useDateRangeFilter", () => ({
     customRange: { from: "", to: "" },
     setCustomRange: vi.fn(),
   }),
-}));
-
-vi.mock("./hooks/useCouchDBSync", () => ({
-  useCouchDBSync: vi.fn(),
-}));
-
-vi.mock("./services/sync/SyncConfig", () => ({
-  syncConfig: {
-    getConfig: () => null,
-    isSyncEnabled: () => false,
-    validateConfig: () => ({ valid: false, errors: ["No config"] }),
-  },
 }));
 
 vi.mock("sonner", () => ({
@@ -119,7 +98,7 @@ describe("App backup wiring", () => {
     restoreBackupMock.mockResolvedValue({ transactions: 3, categories: 2 });
   });
 
-  it("opens the backup modal from an independent toolbar button with sync disabled", async () => {
+  it("opens the backup modal directly from the toolbar without sync or debug controls", async () => {
     const user = userEvent.setup();
     render(<App />);
 
@@ -127,17 +106,18 @@ describe("App backup wiring", () => {
       name: "Backup & Restore",
     });
     expect(backupButton).toBeInTheDocument();
+    expect(screen.getByTestId("date-range")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Sync" }));
-    expect(
-      within(screen.getByTestId("sync-controls")).queryByRole("button", {
-        name: "Backup & Restore",
-      }),
-    ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "×" }));
+    // No sync or developer/debug controls anywhere in the rendered app.
+    expect(screen.queryByRole("button", { name: /sync/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Developer Tools")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Test Network/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Show Debug Info/i)).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/couchdb/i);
 
     await user.click(backupButton);
 
+    expect(screen.queryByRole("heading", { name: /sync/i })).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Backup & Restore" }),

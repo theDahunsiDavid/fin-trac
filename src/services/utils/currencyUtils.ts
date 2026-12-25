@@ -10,7 +10,7 @@
  * - Financial amounts need consistent, localized formatting for user trust
  * - Currency parsing must handle various user input formats reliably
  * - Charts and summaries require standardized currency display
- * - Cross-device sync needs consistent currency data representation
+ * - Backup/restore and import operations need consistent currency data representation
  */
 
 /**

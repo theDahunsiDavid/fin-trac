@@ -1,9 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import type { Transaction } from "../types";
-import {
-  getTransactionRepository,
-  getImplementation,
-} from "../../../services/repos/RepositoryFactory";
+import { getTransactionRepository } from "../../../services/repos/RepositoryFactory";
 
 /**
  * useTransactions Hook for FinTrac Personal Finance Tracker
@@ -17,8 +14,7 @@ import {
  * - Provides reactive state management for financial transaction data
  * - Abstracts complex repository operations behind simple React patterns
  * - Ensures UI consistency through centralized transaction state management
- * - Handles network connectivity and offline scenarios gracefully
- * - Supports real-time sync updates through event-driven architecture
+ * - Tracks browser online/offline status for offline handling
  * - Optimizes performance through memoization and careful re-render control
  *
  * React patterns implemented:
@@ -26,14 +22,11 @@ import {
  * - State management with useState for reactive UI updates
  * - Effect management with useEffect for lifecycle operations
  * - Callback memoization with useCallback for performance optimization
- * - Event-driven updates for real-time sync integration
  * - Error boundary support through comprehensive error handling
  *
  * Repository integration:
- * - Automatic repository selection based on environment configuration
- * - Support for both Dexie (IndexedDB) and legacy PouchDB implementations
- * - Transparent switching between storage backends without UI changes
- * - Consistent error handling across different repository implementations
+ * - Uses the Dexie (IndexedDB) repository implementation
+ * - Consistent error handling across repository operations
  * - Performance optimization through repository-level caching
  *
  * Features provided:
@@ -42,7 +35,6 @@ import {
  * - Loading states for optimal user experience
  * - Error handling with user-friendly error messages
  * - Offline status detection and handling
- * - Real-time sync status and automatic refresh
  * - Database introspection and debugging utilities
  */
 export const useTransactions = () => {
@@ -56,19 +48,14 @@ export const useTransactions = () => {
   // Error state for user feedback and debugging
   const [error, setError] = useState<string | null>(null);
 
-  // Network connectivity state for offline handling
+  // Browser online/offline state for offline handling
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
-
-  // Database implementation tracking for debugging and feature compatibility
-  const [dbImplementation, setDbImplementation] = useState<"dexie" | "pouchdb">(
-    "dexie",
-  );
 
   // Get repository instance through factory pattern
   const repo = getTransactionRepository();
 
   /**
-   * Network connectivity monitoring for offline-first architecture
+   * Browser online/offline monitoring for offline-first architecture
    *
    * Tracks browser online/offline status to provide accurate connectivity
    * feedback to users and enable appropriate offline behavior in the UI.
@@ -85,17 +72,6 @@ export const useTransactions = () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, []);
-
-  /**
-   * Database implementation detection for debugging and feature compatibility
-   *
-   * Determines which storage backend is currently active (Dexie or PouchDB)
-   * to enable implementation-specific features and provide accurate system
-   * information to users and developers.
-   */
-  useEffect(() => {
-    setDbImplementation(getImplementation());
   }, []);
 
   /**
@@ -139,105 +115,6 @@ export const useTransactions = () => {
   }, [fetchTransactions]);
 
   /**
-   * Real-time sync event handling for cross-device data consistency
-   *
-   * Listens for sync events from FinTrac's cross-device synchronization
-   * system and automatically refreshes transaction data when remote changes
-   * are detected. Critical for maintaining data consistency across devices.
-   *
-   * Why comprehensive event listening is necessary:
-   * - Transaction sync events require immediate UI refresh
-   * - Category sync events affect transaction display (category names/colors)
-   * - Conflict resolution events need UI updates to show resolved data
-   * - Generic sync events provide fallback for any missed specific events
-   * - Event-driven architecture enables real-time user experience
-   */
-  useEffect(() => {
-    const handleSyncDataUpdate = (event: CustomEvent) => {
-      const { eventType } = event.detail;
-      console.log(
-        `Sync data updated: ${eventType}, refreshing transactions...`,
-      );
-      fetchTransactions();
-    };
-
-    const handleTransactionSync = () => {
-      console.log("Transaction sync event detected, refreshing...");
-      fetchTransactions();
-    };
-
-    const handleCategorySync = () => {
-      console.log("Category sync event detected, refreshing...");
-      fetchTransactions(); // Categories affect transaction display
-    };
-
-    // Listen for general sync data updates
-    window.addEventListener(
-      "sync-data-updated",
-      handleSyncDataUpdate as EventListener,
-    );
-
-    // Listen for specific transaction events
-    window.addEventListener(
-      "sync-transaction-added",
-      handleTransactionSync as EventListener,
-    );
-    window.addEventListener(
-      "sync-transaction-updated",
-      handleTransactionSync as EventListener,
-    );
-    window.addEventListener(
-      "sync-transaction-conflict-resolved",
-      handleTransactionSync as EventListener,
-    );
-
-    // Listen for category events (affects transaction display)
-    window.addEventListener(
-      "sync-category-added",
-      handleCategorySync as EventListener,
-    );
-    window.addEventListener(
-      "sync-category-updated",
-      handleCategorySync as EventListener,
-    );
-    window.addEventListener(
-      "sync-category-conflict-resolved",
-      handleCategorySync as EventListener,
-    );
-
-    return () => {
-      window.removeEventListener(
-        "sync-data-updated",
-        handleSyncDataUpdate as EventListener,
-      );
-      window.removeEventListener(
-        "sync-transaction-added",
-        handleTransactionSync as EventListener,
-      );
-      window.removeEventListener(
-        "sync-transaction-updated",
-        handleTransactionSync as EventListener,
-      );
-      window.removeEventListener(
-        "sync-transaction-conflict-resolved",
-        handleTransactionSync as EventListener,
-      );
-      window.removeEventListener(
-        "sync-category-added",
-        handleCategorySync as EventListener,
-      );
-      window.removeEventListener(
-        "sync-category-updated",
-        handleCategorySync as EventListener,
-      );
-      window.removeEventListener(
-        "sync-category-conflict-resolved",
-        handleCategorySync as EventListener,
-      );
-    };
-  }, [fetchTransactions]);
-
-  /**
    * Adds a new transaction to FinTrac with optimistic UI updates
    *
    * Creates new financial transactions with comprehensive error handling,
@@ -267,7 +144,6 @@ export const useTransactions = () => {
       try {
         console.log("=== ADD TRANSACTION DEBUG ===");
         console.log("Input transaction:", transaction);
-        console.log("Repository implementation:", getImplementation());
         console.log("Repository instance:", repo);
 
         setOperationLoading(true);
@@ -325,7 +201,7 @@ export const useTransactions = () => {
    * Why optimistic updates are used:
    * - Immediate UI feedback improves perceived performance
    * - Reduces user wait time for common edit operations
-   * - Maintains responsive interface during network delays
+   * - Maintains responsive interface during storage operations
    * - Provides graceful fallback if operations fail
    *
    * @param id Transaction ID to update
@@ -372,7 +248,7 @@ export const useTransactions = () => {
    * Why immediate UI updates are critical:
    * - Users expect immediate feedback for destructive operations
    * - Prevents accidental double-deletion attempts
-   * - Maintains UI consistency during network operations
+   * - Maintains UI consistency during storage operations
    * - Enables quick undo workflows if needed in future
    *
    * @param id Transaction ID to delete
@@ -515,7 +391,7 @@ export const useTransactions = () => {
   );
 
   /**
-   * Refreshes transactions from the database for manual data synchronization
+   * Refreshes transactions from the database
    *
    * Provides manual refresh capability for users who want to ensure they
    * have the latest data, especially useful during debugging or after
@@ -524,8 +400,8 @@ export const useTransactions = () => {
    * Why manual refresh is important:
    * - Users may want to force refresh after configuration changes
    * - Debugging workflows benefit from manual data refresh capability
-   * - Network issues may require manual refresh to retry failed operations
-   * - Power users appreciate control over data synchronization timing
+   * - Manual refresh allows retrying failed reads
+   * - Power users appreciate control over data refresh timing
    */
   const refreshTransactions = useCallback(async () => {
     setLoading(true);
@@ -595,7 +471,6 @@ export const useTransactions = () => {
     operationLoading,
     error,
     isOffline,
-    dbImplementation,
 
     // Core CRUD operations
     addTransaction,
