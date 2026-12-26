@@ -68,6 +68,11 @@ describe("AES-256-GCM helpers", () => {
     await expect(decryptAesGcm(key, { ...fields, authTag: "A".repeat(21) + "B" }, aad)).rejects.toThrow();
   });
 
+  it("rejects empty plaintext explicitly", async () => {
+    const key = await generateAesGcmKey();
+    await expect(encryptAesGcm(key, new Uint8Array(0), new Uint8Array(0))).rejects.toThrow("empty-plaintext");
+  });
+
   it("validates raw key length", async () => {
     await expect(importAesGcmKey(new Uint8Array(16), ["encrypt"])).rejects.toThrow();
     expect(() => encodeBase64Url(new Uint8Array(1))).not.toThrow();

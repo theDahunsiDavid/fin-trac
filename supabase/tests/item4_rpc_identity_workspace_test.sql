@@ -45,7 +45,7 @@ language sql immutable as $$
     'kdf', jsonb_build_object(
       'name', 'PBKDF2',
       'hash', 'SHA-256',
-      'iterations', 1000,
+      'iterations', 100000,
       'salt', repeat('A', 22)
     ),
     'nonce', repeat('A', 16),
@@ -187,6 +187,18 @@ select throws_ok(
   '22023', null, 'password wrap iterations must be positive'
 );
 select throws_ok(
+  $q$select public.bootstrap_identity(tests.identity_public_key(), 1, jsonb_set(tests.password_wrap(), '{kdf,iterations}', '99999'::jsonb), tests.recovery_wrap(), 'dev-x')$q$,
+  '22023', null, 'password wrap iterations below production minimum rejected'
+);
+select throws_ok(
+  $q$select public.bootstrap_identity(tests.identity_public_key(), 1, jsonb_set(tests.password_wrap(), '{kdf,iterations}', '2000001'::jsonb), tests.recovery_wrap(), 'dev-x')$q$,
+  '22023', null, 'password wrap iterations above maximum rejected'
+);
+select throws_ok(
+  $q$select public.bootstrap_identity(tests.identity_public_key(), 1, jsonb_set(tests.password_wrap(), '{kdf,iterations}', '2000000'::jsonb), tests.recovery_wrap(), 'dev-x')$q$,
+  '23505', null, 'password wrap at maximum bound passes validation and hits identity conflict'
+);
+select throws_ok(
   $q$select public.bootstrap_identity(tests.identity_public_key(), 1, jsonb_set(tests.password_wrap(), '{kdf,salt}', '"AAAA"'::jsonb), tests.recovery_wrap(), 'dev-x')$q$,
   '22023', null, 'password wrap salt must be at least 16 bytes'
 );
@@ -237,6 +249,10 @@ select throws_ok(
 select throws_ok(
   $q$select public.bootstrap_identity(tests.identity_public_key(), 1, tests.password_wrap(), tests.recovery_wrap(), repeat('d', 129))$q$,
   '22023', null, 'bootstrap device id bounded to 128 chars'
+);
+select throws_ok(
+  $q$select public.bootstrap_identity(tests.identity_public_key(), 1, tests.password_wrap(), tests.recovery_wrap(), '   ')$q$,
+  '22023', null, 'bootstrap device id must be nonblank'
 );
 select throws_ok(
   $q$select public.bootstrap_identity(tests.identity_public_key(), 1, tests.password_wrap(), tests.recovery_wrap(), 'dev-a3')$q$,

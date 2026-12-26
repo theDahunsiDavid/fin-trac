@@ -58,15 +58,25 @@ export const SALT_MIN_BYTES = 16;
 export const PUBLIC_KEY_BYTES = 65;
 export const RECOVERY_KEY_BYTES = 32;
 
+export const PBKDF2_ITERATIONS_MIN = 100_000;
+export const PBKDF2_ITERATIONS_MAX = 2_000_000;
+
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function isValidId(value: unknown): value is string {
+  if (typeof value !== "string" || value.trim().length === 0) return false;
+  const length = Array.from(value).length;
+  return length >= 1 && length <= 128;
+}
+
+export function isAllowedPbkdf2Iterations(value: unknown): value is number {
   return (
-    typeof value === "string" &&
-    Array.from(value).length >= 1 &&
-    Array.from(value).length <= 128
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= PBKDF2_ITERATIONS_MIN &&
+    value <= PBKDF2_ITERATIONS_MAX
   );
 }
 
@@ -169,8 +179,13 @@ export function validatePasswordWrap(value: unknown): DomainResult<PasswordWrap>
     if (kdf.hash !== "SHA-256") {
       addFieldIssue(issues, "invalid-kdf", `${path}.kdf.hash`, "KDF hash must be SHA-256.");
     }
-    if (!isPositiveInt32(kdf.iterations)) {
-      addFieldIssue(issues, "invalid-kdf", `${path}.kdf.iterations`, "KDF iterations must be a positive int32.");
+    if (!isAllowedPbkdf2Iterations(kdf.iterations)) {
+      addFieldIssue(
+        issues,
+        "invalid-kdf",
+        `${path}.kdf.iterations`,
+        `KDF iterations must be between ${PBKDF2_ITERATIONS_MIN} and ${PBKDF2_ITERATIONS_MAX}.`,
+      );
     }
     if (!isCanonicalBase64Url(kdf.salt, SALT_MIN_BYTES, MAX_SALT_BYTES)) {
       addFieldIssue(issues, "invalid-kdf", `${path}.kdf.salt`, "KDF salt must be canonical base64url of at least 16 bytes.");

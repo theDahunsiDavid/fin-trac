@@ -26,7 +26,9 @@ export interface RecordAadInput {
 
 export function canonicalRecordAadString(input: RecordAadInput): string {
   if (input.envelopeVersion !== 1) throw new CryptoOperationError("invalid-envelope");
-  if (!isPositiveInt32(input.schemaVersion)) throw new CryptoOperationError("invalid-envelope");
+  if (!isPositiveInt32(input.schemaVersion) || input.schemaVersion !== 1) {
+    throw new CryptoOperationError("invalid-envelope");
+  }
   if (!(RECORD_KINDS as readonly string[]).includes(input.recordKind)) {
     throw new CryptoOperationError("invalid-envelope");
   }

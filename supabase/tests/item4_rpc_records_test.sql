@@ -45,7 +45,7 @@ language sql immutable as $$
     'kdf', jsonb_build_object(
       'name', 'PBKDF2',
       'hash', 'SHA-256',
-      'iterations', 1000,
+      'iterations', 100000,
       'salt', repeat('A', 22)
     ),
     'nonce', repeat('A', 16),
@@ -125,6 +125,10 @@ select throws_ok(
 select throws_ok(
   $q$select * from public.append_encrypted_record(1, 0, 'workspace', 'rec-x', 'workspace', 'ws-a', 'AES-256-GCM', 1, tests.nonce(), tests.ciphertext(), tests.auth_tag(), 'mut-x', 1, 'dev-a')$q$,
   '22023', null, 'non-positive schema version rejected'
+);
+select throws_ok(
+  $q$select * from public.append_encrypted_record(1, 2, 'workspace', 'rec-x', 'workspace', 'ws-a', 'AES-256-GCM', 1, tests.nonce(), tests.ciphertext(), tests.auth_tag(), 'mut-x', 1, 'dev-a')$q$,
+  '22023', null, 'schema version other than 1 rejected'
 );
 select throws_ok(
   $q$select * from public.append_encrypted_record(1, 1, 'bogus', 'rec-x', 'workspace', 'ws-a', 'AES-256-GCM', 1, tests.nonce(), tests.ciphertext(), tests.auth_tag(), 'mut-x', 1, 'dev-a')$q$,
@@ -228,6 +232,10 @@ select throws_ok(
 );
 
 -- scope authorization
+select throws_ok(
+  $q$select * from public.append_encrypted_record(1, 1, 'workspace', '   ', 'workspace', 'ws-a', 'AES-256-GCM', 1, tests.nonce(), tests.ciphertext(), tests.auth_tag(), 'mut-x', 1, 'dev-a')$q$,
+  '22023', null, 'blank record id rejected'
+);
 select throws_ok(
   $q$select * from public.append_encrypted_record(1, 1, 'workspace', 'rec-x', 'workspace', 'ws-nope', 'AES-256-GCM', 1, tests.nonce(), tests.ciphertext(), tests.auth_tag(), 'mut-x', 1, 'dev-a')$q$,
   'P0002', null, 'append to nonexistent workspace not found'
@@ -758,6 +766,20 @@ select is(
      )),
   7,
   'public schema exposes only the seven Item 4 RPCs'
+);
+
+reset role;
+select throws_ok(
+  $q$insert into public.encrypted_records (
+       record_id, actor_user_id, scope, scope_id, workspace_id, key_scope, mutation_id,
+       envelope_version, schema_version, record_kind, crypto_algorithm_id, crypto_key_version,
+       crypto_nonce, crypto_ciphertext, crypto_auth_tag, local_revision, server_cursor
+     ) values (
+       'rec-schema2-direct', '11111111-1111-1111-1111-111111111111', 'workspace', 'ws-a', 'ws-a',
+       'workspace', 'mut-schema2-direct', 1, 2, 'workspace', 'AES-256-GCM', 1,
+       repeat('A', 16), 'AAAA', repeat('A', 22), 1, 999999
+     )$q$,
+  '23514', null, 'encrypted_records table check rejects schema_version other than 1'
 );
 
 select * from finish();

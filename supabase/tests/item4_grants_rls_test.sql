@@ -53,7 +53,7 @@ language sql immutable as $$
     'kdf', jsonb_build_object(
       'name', 'PBKDF2',
       'hash', 'SHA-256',
-      'iterations', 1000,
+      'iterations', 100000,
       'salt', repeat('A', 22)
     ),
     'nonce', repeat('A', 16),

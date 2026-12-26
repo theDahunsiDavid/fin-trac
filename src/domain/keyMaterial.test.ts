@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+  PBKDF2_ITERATIONS_MAX,
+  PBKDF2_ITERATIONS_MIN,
   hasCanonicalBase64UrlPadBits,
+  isAllowedPbkdf2Iterations,
   isCanonicalBase64Url,
   isPositiveInt32,
   isValidId,
@@ -24,7 +27,7 @@ function passwordWrap() {
     wrapVersion: 1,
     algorithmId: "AES-256-GCM",
     keyVersion: 1,
-    kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 1000, salt: SALT },
+    kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 100_000, salt: SALT },
     nonce: NONCE,
     ciphertext: CIPHERTEXT,
     authTag: TAG,
@@ -59,9 +62,21 @@ describe("keyMaterial contract validation", () => {
     expect(isValidId("a")).toBe(true);
     expect(isValidId("a".repeat(128))).toBe(true);
     expect(isValidId("")).toBe(false);
+    expect(isValidId("   ")).toBe(false);
+    expect(isValidId("\t\n")).toBe(false);
     expect(isValidId("a".repeat(129))).toBe(false);
     expect(isValidId(null)).toBe(false);
     expect(isValidId(123)).toBe(false);
+  });
+
+  it("enforces the PBKDF2 iteration bounds", () => {
+    expect(PBKDF2_ITERATIONS_MIN).toBe(100_000);
+    expect(PBKDF2_ITERATIONS_MAX).toBe(2_000_000);
+    expect(isAllowedPbkdf2Iterations(100_000)).toBe(true);
+    expect(isAllowedPbkdf2Iterations(2_000_000)).toBe(true);
+    expect(isAllowedPbkdf2Iterations(99_999)).toBe(false);
+    expect(isAllowedPbkdf2Iterations(2_000_001)).toBe(false);
+    expect(isAllowedPbkdf2Iterations(100_000.5)).toBe(false);
   });
 
   it("validates positive int32 values", () => {
@@ -90,6 +105,9 @@ describe("keyMaterial contract validation", () => {
 
   it("validates password wraps strictly", () => {
     expect(validatePasswordWrap(passwordWrap()).ok).toBe(true);
+    expect(validatePasswordWrap({ ...passwordWrap(), kdf: { ...passwordWrap().kdf, iterations: 99_999 } }).ok).toBe(false);
+    expect(validatePasswordWrap({ ...passwordWrap(), kdf: { ...passwordWrap().kdf, iterations: 2_000_001 } }).ok).toBe(false);
+    expect(validatePasswordWrap({ ...passwordWrap(), kdf: { ...passwordWrap().kdf, iterations: 2_000_000 } }).ok).toBe(true);
     expect(validatePasswordWrap({ ...passwordWrap(), wrapVersion: 2 }).ok).toBe(false);
     expect(validatePasswordWrap({ ...passwordWrap(), algorithmId: "AES-128-GCM" }).ok).toBe(false);
     expect(validatePasswordWrap({ ...passwordWrap(), keyVersion: 0 }).ok).toBe(false);
@@ -100,13 +118,13 @@ describe("keyMaterial contract validation", () => {
     expect(
       validatePasswordWrap({
         ...passwordWrap(),
-        kdf: { name: "PBKDF2", hash: "SHA-1", iterations: 1000, salt: SALT },
+        kdf: { name: "PBKDF2", hash: "SHA-1", iterations: 100_000, salt: SALT },
       }).ok,
     ).toBe(false);
     expect(
       validatePasswordWrap({
         ...passwordWrap(),
-        kdf: { name: "scrypt", hash: "SHA-256", iterations: 1000, salt: SALT },
+        kdf: { name: "scrypt", hash: "SHA-256", iterations: 100_000, salt: SALT },
       }).ok,
     ).toBe(false);
     expect(
@@ -118,13 +136,13 @@ describe("keyMaterial contract validation", () => {
     expect(
       validatePasswordWrap({
         ...passwordWrap(),
-        kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 1000, salt: "AAAA" },
+        kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 100_000, salt: "AAAA" },
       }).ok,
     ).toBe(false);
     expect(
       validatePasswordWrap({
         ...passwordWrap(),
-        kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 1000, salt: "B".repeat(22) },
+        kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 100_000, salt: "B".repeat(22) },
       }).ok,
     ).toBe(false);
     expect(

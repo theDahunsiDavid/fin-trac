@@ -1,3 +1,4 @@
+import { isPositiveInt32, isValidId } from "./keyMaterial";
 import { makeIssue, sortIssues, type DomainIssue, type DomainResult } from "./result";
 
 export type KeyScope = "workspace" | "account";
@@ -134,13 +135,7 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function isPositiveSafeInteger(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value > 0
-  );
-}
+
 
 function validateAllowedKeys(
   record: Record<string, unknown>,
@@ -193,11 +188,11 @@ export function validateEnvelope(value: unknown): DomainResult<EncryptedRecordEn
       ),
     );
   }
-  if (!isPositiveSafeInteger(value.schemaVersion)) {
+  if (!isPositiveInt32(value.schemaVersion) || value.schemaVersion !== 1) {
     issues.push(
       makeIssue(
-        "invalid-schema-version",
-        "Schema version must be a positive safe integer.",
+        "unsupported-schema-version",
+        "Schema version must be 1.",
         "envelope.schemaVersion",
       ),
     );
@@ -214,29 +209,29 @@ export function validateEnvelope(value: unknown): DomainResult<EncryptedRecordEn
       ),
     );
   }
-  if (!isNonEmptyString(value.recordId)) {
+  if (!isValidId(value.recordId)) {
     issues.push(
       makeIssue(
         "invalid-record-id",
-        "Record ID must be a non-empty opaque string.",
+        "Record ID must be a bounded nonblank opaque string (1-128 characters).",
         "envelope.recordId",
       ),
     );
   }
-  if (value.workspaceId !== undefined && !isNonEmptyString(value.workspaceId)) {
+  if (value.workspaceId !== undefined && !isValidId(value.workspaceId)) {
     issues.push(
       makeIssue(
         "invalid-workspace-id",
-        "workspaceId must be a non-empty opaque string when present.",
+        "workspaceId must be a bounded nonblank opaque string when present.",
         "envelope.workspaceId",
       ),
     );
   }
-  if (value.accountId !== undefined && !isNonEmptyString(value.accountId)) {
+  if (value.accountId !== undefined && !isValidId(value.accountId)) {
     issues.push(
       makeIssue(
         "invalid-account-id",
-        "accountId must be a non-empty opaque string when present.",
+        "accountId must be a bounded nonblank opaque string when present.",
         "envelope.accountId",
       ),
     );
@@ -250,7 +245,7 @@ export function validateEnvelope(value: unknown): DomainResult<EncryptedRecordEn
       ),
     );
   } else if (value.keyScope === "workspace") {
-    if (!isNonEmptyString(value.workspaceId)) {
+    if (!isValidId(value.workspaceId)) {
       issues.push(
         makeIssue(
           "scope-routing-mismatch",
@@ -259,14 +254,34 @@ export function validateEnvelope(value: unknown): DomainResult<EncryptedRecordEn
         ),
       );
     }
-  } else if (!isNonEmptyString(value.accountId)) {
-    issues.push(
-      makeIssue(
-        "scope-routing-mismatch",
-        "Account key scope requires a matching accountId.",
-        "envelope.accountId",
-      ),
-    );
+    if (value.accountId !== undefined) {
+      issues.push(
+        makeIssue(
+          "scope-routing-mismatch",
+          "Workspace key scope forbids accountId.",
+          "envelope.accountId",
+        ),
+      );
+    }
+  } else {
+    if (!isValidId(value.accountId)) {
+      issues.push(
+        makeIssue(
+          "scope-routing-mismatch",
+          "Account key scope requires a matching accountId.",
+          "envelope.accountId",
+        ),
+      );
+    }
+    if (value.workspaceId !== undefined) {
+      issues.push(
+        makeIssue(
+          "scope-routing-mismatch",
+          "Account key scope forbids workspaceId.",
+          "envelope.workspaceId",
+        ),
+      );
+    }
   }
 
   const crypto = value.crypto;
@@ -285,11 +300,11 @@ export function validateEnvelope(value: unknown): DomainResult<EncryptedRecordEn
         ),
       );
     }
-    if (!isPositiveSafeInteger(crypto.keyVersion)) {
+    if (!isPositiveInt32(crypto.keyVersion)) {
       issues.push(
         makeIssue(
           "invalid-key-version",
-          "keyVersion must be a positive safe integer.",
+          "keyVersion must be a positive int32.",
           "envelope.crypto.keyVersion",
         ),
       );
@@ -318,20 +333,20 @@ export function validateEnvelope(value: unknown): DomainResult<EncryptedRecordEn
     );
   } else {
     validateAllowedKeys(sync, SYNC_KEYS, "envelope.sync", issues);
-    if (!isNonEmptyString(sync.mutationId)) {
+    if (!isValidId(sync.mutationId)) {
       issues.push(
         makeIssue(
           "invalid-sync-metadata",
-          "mutationId must be a non-empty opaque string.",
+          "mutationId must be a bounded nonblank opaque string.",
           "envelope.sync.mutationId",
         ),
       );
     }
-    if (!isPositiveSafeInteger(sync.localRevision)) {
+    if (!isPositiveInt32(sync.localRevision)) {
       issues.push(
         makeIssue(
           "invalid-local-revision",
-          "localRevision must be a positive safe integer owned by the client.",
+          "localRevision must be a positive int32 owned by the client.",
           "envelope.sync.localRevision",
         ),
       );
@@ -346,17 +361,17 @@ export function validateEnvelope(value: unknown): DomainResult<EncryptedRecordEn
       );
     } else {
       validateAllowedKeys(ack, ACK_KEYS, "envelope.ack", issues);
-      if (!isNonEmptyString(ack.mutationId)) {
+      if (!isValidId(ack.mutationId)) {
         issues.push(
           makeIssue(
             "invalid-ack",
-            "Ack mutationId must be a non-empty opaque string.",
+            "Ack mutationId must be a bounded nonblank opaque string.",
             "envelope.ack.mutationId",
           ),
         );
       } else if (
         isPlainObject(sync) &&
-        isNonEmptyString(sync.mutationId) &&
+        isValidId(sync.mutationId) &&
         ack.mutationId !== sync.mutationId
       ) {
         issues.push(
@@ -367,16 +382,16 @@ export function validateEnvelope(value: unknown): DomainResult<EncryptedRecordEn
           ),
         );
       }
-      if (!isNonEmptyString(ack.recordId)) {
+      if (!isValidId(ack.recordId)) {
         issues.push(
           makeIssue(
             "invalid-ack",
-            "Ack recordId must be a non-empty opaque string.",
+            "Ack recordId must be a bounded nonblank opaque string.",
             "envelope.ack.recordId",
           ),
         );
       } else if (
-        isNonEmptyString(value.recordId) &&
+        isValidId(value.recordId) &&
         ack.recordId !== value.recordId
       ) {
         issues.push(
@@ -387,20 +402,20 @@ export function validateEnvelope(value: unknown): DomainResult<EncryptedRecordEn
           ),
         );
       }
-      if (!isPositiveSafeInteger(ack.serverRevision)) {
+      if (!isPositiveInt32(ack.serverRevision)) {
         issues.push(
           makeIssue(
             "invalid-ack",
-            "Ack serverRevision must be a positive safe integer.",
+            "Ack serverRevision must be a positive int32.",
             "envelope.ack.serverRevision",
           ),
         );
       }
-      if (!isNonEmptyString(ack.serverCursor)) {
+      if (!isValidId(ack.serverCursor)) {
         issues.push(
           makeIssue(
             "invalid-ack",
-            "Ack serverCursor must be a non-empty opaque string.",
+            "Ack serverCursor must be a bounded nonblank opaque string.",
             "envelope.ack.serverCursor",
           ),
         );

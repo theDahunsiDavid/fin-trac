@@ -174,6 +174,7 @@ export function validateRecordCreateBody(value: unknown): ValidatedRecordBody {
   if (!validated.ok) invalidInput();
   const envelope = validated.value;
   if (envelope.ack !== undefined) invalidInput();
+  if (envelope.schemaVersion !== 1) invalidInput();
 
   if (envelope.keyScope === "workspace") {
     if (!WORKSPACE_SCOPE_KINDS.includes(envelope.recordKind)) invalidInput();
@@ -187,7 +188,6 @@ export function validateRecordCreateBody(value: unknown): ValidatedRecordBody {
 
   if (!isValidId(envelope.recordId)) invalidInput();
   if (!isValidId(envelope.sync.mutationId)) invalidInput();
-  if (!isPositiveInt32(envelope.schemaVersion)) invalidInput();
   if (!isPositiveInt32(envelope.sync.localRevision)) invalidInput();
   if (!isPositiveInt32(envelope.crypto.keyVersion)) invalidInput();
   if (envelope.crypto.algorithmId !== "AES-256-GCM") invalidInput();

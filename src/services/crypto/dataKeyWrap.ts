@@ -142,6 +142,19 @@ export async function wrapDataKeyForOwner(
   }
 }
 
+export async function createDataKeyForOwner(
+  options: WrapDataKeyOptions,
+): Promise<{ key: CryptoKey; wrap: DataKeyWrap }> {
+  const rawDataKey = generateDataKeyRaw();
+  try {
+    const wrap = await wrapDataKeyForOwner(rawDataKey, options);
+    const key = await importDataKey(rawDataKey);
+    return { key, wrap };
+  } finally {
+    zeroizeBytes(rawDataKey);
+  }
+}
+
 export async function unwrapDataKeyForOwner(
   wrapValue: unknown,
   identityPrivateKey: CryptoKey,

@@ -12,9 +12,12 @@ import {
 } from "./identityKey";
 import {
   calibratePbkdf2Iterations,
+  createIdentityKeyMaterial,
   decodeRecoveryKey,
   encodeRecoveryKey,
   generateRecoveryKey,
+  restoreIdentityPrivateKeyWithPassword,
+  restoreIdentityPrivateKeyWithRecovery,
   rewrapPasswordWrapFromPassword,
   rewrapPasswordWrapFromRecovery,
   unwrapIdentityKeyPkcs8WithPassword,
@@ -25,7 +28,7 @@ import {
 
 const USER_A = "11111111-1111-1111-1111-111111111111";
 const USER_B = "22222222-2222-2222-2222-222222222222";
-const ITERATIONS = 1000;
+const ITERATIONS = 100_000;
 
 function flipFirstByte(encoded: string): string {
   const bytes = decodeBase64Url(encoded);
@@ -120,12 +123,20 @@ describe("password identity wrap", () => {
   });
 
   it("rejects invalid wrap construction inputs", async () => {
+    for (const iterations of [0, 1, 99_999, 2_000_001]) {
+      await expect(wrapIdentityWithPassword(identityPkcs8, {
+        password: "x",
+        userId: USER_A,
+        keyVersion: 1,
+        iterations,
+      })).rejects.toThrow();
+    }
     await expect(wrapIdentityWithPassword(identityPkcs8, {
       password: "x",
       userId: USER_A,
       keyVersion: 1,
-      iterations: 0,
-    })).rejects.toThrow();
+      iterations: 100_000,
+    })).resolves.toMatchObject({ kdf: { iterations: 100_000 } });
     await expect(wrapIdentityWithPassword(identityPkcs8, {
       password: "x",
       userId: "",
@@ -254,20 +265,69 @@ describe("password rewrap", () => {
   });
 });
 
-describe("PBKDF2 calibration hook", () => {
-  it("returns an iterations count within bounds based on target latency", async () => {
+describe("PBKDF2 bounds and calibration hook", () => {
+  it("rejects excessive iterations before PBKDF2 derivation begins", async () => {
+    const validWrap = await wrapIdentityWithPassword(identityPkcs8, {
+      password: "bounds password",
+      userId: USER_A,
+      keyVersion: 1,
+      iterations: ITERATIONS,
+    });
+    for (const iterations of [99_999, 2_000_001]) {
+      expect(validatePasswordWrap({ ...validWrap, kdf: { ...validWrap.kdf, iterations } }).ok).toBe(false);
+      const deriveKeySpy = vi.spyOn(globalThis.crypto.subtle, "deriveKey");
+      try {
+        await expect(unwrapIdentityKeyPkcs8WithPassword(
+          { ...validWrap, kdf: { ...validWrap.kdf, iterations } },
+          "bounds password",
+          { userId: USER_A, keyVersion: 1 },
+        )).rejects.toThrow();
+        expect(deriveKeySpy).not.toHaveBeenCalled();
+      } finally {
+        deriveKeySpy.mockRestore();
+      }
+    }
+  });
+
+  it("returns an iterations count within production bounds based on target latency", async () => {
     const iterations = await calibratePbkdf2Iterations({
       targetMs: 2,
       probeIterations: 1000,
-      minIterations: 1,
-      maxIterations: 100000,
     });
     expect(Number.isInteger(iterations)).toBe(true);
-    expect(iterations).toBeGreaterThanOrEqual(1);
-    expect(iterations).toBeLessThanOrEqual(100000);
+    expect(iterations).toBeGreaterThanOrEqual(100_000);
+    expect(iterations).toBeLessThanOrEqual(2_000_000);
     await expect(calibratePbkdf2Iterations({ targetMs: 0 })).rejects.toThrow();
     await expect(calibratePbkdf2Iterations({ probeIterations: 0 })).rejects.toThrow();
-    await expect(calibratePbkdf2Iterations({ minIterations: 100, maxIterations: 10 })).rejects.toThrow();
+    await expect(calibratePbkdf2Iterations({ probeIterations: 2_000_001 })).rejects.toThrow();
+    await expect(calibratePbkdf2Iterations({ minIterations: 1 })).rejects.toThrow();
+    await expect(calibratePbkdf2Iterations({ minIterations: 2_000_000, maxIterations: 100_000 })).rejects.toThrow();
+  });
+
+  it("creates and restores identity keys with combined zeroizing helpers", async () => {
+    const recoveryKey = generateRecoveryKey();
+    const fresh = await createIdentityKeyMaterial({
+      password: "fresh password",
+      recoveryKey,
+      userId: USER_A,
+      keyVersion: 1,
+      iterations: ITERATIONS,
+    });
+    expect(fresh.privateKey.extractable).toBe(false);
+    expect(validatePasswordWrap(fresh.passwordWrap).ok).toBe(true);
+    expect(validateRecoveryWrap(fresh.recoveryWrap).ok).toBe(true);
+    const restoredPassword = await restoreIdentityPrivateKeyWithPassword(
+      fresh.passwordWrap,
+      "fresh password",
+      { userId: USER_A, keyVersion: 1 },
+    );
+    expect(restoredPassword.extractable).toBe(false);
+    const restoredRecovery = await restoreIdentityPrivateKeyWithRecovery(
+      fresh.recoveryWrap,
+      encodeRecoveryKey(recoveryKey),
+      { userId: USER_A, keyVersion: 1 },
+    );
+    expect(restoredRecovery.extractable).toBe(false);
   });
 
   it("does not log secrets during wrap/unwrap operations", async () => {

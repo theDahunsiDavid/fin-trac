@@ -150,7 +150,7 @@ describe("ECDH+HKDF data-key wrap", () => {
       password: "device password",
       userId: USER_A,
       keyVersion: 1,
-      iterations: 1000,
+      iterations: 100_000,
     });
     const recoveryKey = generateRecoveryKey();
     const recoveryWrap = await wrapIdentityWithRecovery(pkcs8, {

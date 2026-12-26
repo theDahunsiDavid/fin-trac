@@ -20,6 +20,7 @@ export async function encryptAesGcm(
   aad: Uint8Array,
   nonce?: Uint8Array,
 ): Promise<AesGcmFields> {
+  if (plaintext.length === 0) throw new CryptoOperationError("empty-plaintext");
   const iv = nonce === undefined ? randomBytes(NONCE_BYTES) : new Uint8Array(nonce);
   if (iv.length !== NONCE_BYTES) throw new CryptoOperationError("invalid-nonce");
   const combined = new Uint8Array(

@@ -1,4 +1,7 @@
 import {
+  PBKDF2_ITERATIONS_MAX,
+  PBKDF2_ITERATIONS_MIN,
+  isAllowedPbkdf2Iterations,
   isPositiveInt32,
   isValidId,
   validatePasswordWrap,
@@ -10,6 +13,13 @@ import {
 import { decryptAesGcm, encryptAesGcm, importAesGcmKey } from "./aesGcm";
 import { decodeBase64Url, encodeBase64Url, randomBytes, zeroizeBytes } from "./base64url";
 import { CryptoOperationError } from "./errors";
+import {
+  encodeIdentityPublicKey,
+  exportIdentityPrivateKeyPkcs8,
+  exportIdentityPublicKeyRaw,
+  generateIdentityKeyPair,
+  importIdentityPrivateKeyPkcs8,
+} from "./identityKey";
 
 const NONCE_BYTES = 12;
 const SALT_MIN_BYTES = 16;
@@ -110,7 +120,9 @@ export async function wrapIdentityWithPassword(
 ): Promise<PasswordWrap> {
   requireBinding(options);
   if (typeof options.password !== "string") throw new CryptoOperationError("invalid-password");
-  if (!isPositiveInt32(options.iterations)) throw new CryptoOperationError("invalid-iterations");
+  if (!isAllowedPbkdf2Iterations(options.iterations)) {
+    throw new CryptoOperationError("invalid-iterations");
+  }
   if (privateKeyPkcs8.length === 0) throw new CryptoOperationError("invalid-identity-key");
 
   const salt = options.salt === undefined ? randomBytes(SALT_MIN_BYTES) : new Uint8Array(options.salt);
@@ -209,17 +221,22 @@ export async function wrapIdentityWithRecovery(
   }
   const nonce = options.nonce === undefined ? randomBytes(NONCE_BYTES) : new Uint8Array(options.nonce);
   if (nonce.length !== NONCE_BYTES) throw new CryptoOperationError("invalid-nonce");
-  const key = await importAesGcmKey(options.recoveryKey, ["encrypt"], false);
-  const aad = recoveryAadBytes(options);
-  const fields = await encryptAesGcm(key, privateKeyPkcs8, aad, nonce);
-  return {
-    wrapVersion: 1,
-    algorithmId: "AES-256-GCM",
-    keyVersion: options.keyVersion,
-    nonce: fields.nonce,
-    ciphertext: fields.ciphertext,
-    authTag: fields.authTag,
-  };
+  const recoveryBytes = new Uint8Array(options.recoveryKey);
+  try {
+    const key = await importAesGcmKey(recoveryBytes, ["encrypt"], false);
+    const aad = recoveryAadBytes(options);
+    const fields = await encryptAesGcm(key, privateKeyPkcs8, aad, nonce);
+    return {
+      wrapVersion: 1,
+      algorithmId: "AES-256-GCM",
+      keyVersion: options.keyVersion,
+      nonce: fields.nonce,
+      ciphertext: fields.ciphertext,
+      authTag: fields.authTag,
+    };
+  } finally {
+    zeroizeBytes(recoveryBytes);
+  }
 }
 
 export async function unwrapIdentityKeyPkcs8WithRecovery(
@@ -234,12 +251,16 @@ export async function unwrapIdentityKeyPkcs8WithRecovery(
   if (wrap.keyVersion !== binding.keyVersion) throw new CryptoOperationError("wrap-binding-mismatch");
   const recoveryBytes =
     typeof recoveryKey === "string" ? decodeRecoveryKey(recoveryKey) : new Uint8Array(recoveryKey);
-  if (recoveryBytes.length !== RECOVERY_KEY_BYTES) {
-    throw new CryptoOperationError("invalid-recovery-key");
+  try {
+    if (recoveryBytes.length !== RECOVERY_KEY_BYTES) {
+      throw new CryptoOperationError("invalid-recovery-key");
+    }
+    const key = await importAesGcmKey(recoveryBytes, ["decrypt"], false);
+    const aad = recoveryAadBytes(binding);
+    return await decryptAesGcm(key, wrap, aad);
+  } finally {
+    zeroizeBytes(recoveryBytes);
   }
-  const key = await importAesGcmKey(recoveryBytes, ["decrypt"], false);
-  const aad = recoveryAadBytes(binding);
-  return decryptAesGcm(key, wrap, aad);
 }
 
 export interface PasswordRewrapInput extends IdentityBinding {
@@ -303,22 +324,30 @@ export interface Pbkdf2CalibrationOptions {
 /**
  * Browser calibration hook. Run on the target device/browser (target ~250 ms)
  * and persist/store the returned iteration count in the password wrap; do not
- * assume a universal work factor. Unit tests use low-iteration fixtures.
+ * assume a universal work factor. Production bounds are 100,000..2,000,000.
  */
 export async function calibratePbkdf2Iterations(
   options: Pbkdf2CalibrationOptions = {},
 ): Promise<number> {
   const targetMs = options.targetMs ?? 250;
-  const probeIterations = options.probeIterations ?? 50000;
-  const minIterations = options.minIterations ?? 1000;
-  const maxIterations = options.maxIterations ?? 5000000;
+  const probeIterations = options.probeIterations ?? PBKDF2_ITERATIONS_MIN;
+  const minIterations = options.minIterations ?? PBKDF2_ITERATIONS_MIN;
+  const maxIterations = options.maxIterations ?? PBKDF2_ITERATIONS_MAX;
   if (!Number.isFinite(targetMs) || targetMs <= 0) {
     throw new CryptoOperationError("invalid-calibration-target");
   }
-  if (!isPositiveInt32(probeIterations) || !isPositiveInt32(minIterations)) {
+  if (
+    !isPositiveInt32(probeIterations) ||
+    probeIterations < 1 ||
+    probeIterations > PBKDF2_ITERATIONS_MAX
+  ) {
     throw new CryptoOperationError("invalid-calibration-bounds");
   }
-  if (!isPositiveInt32(maxIterations) || maxIterations < minIterations) {
+  if (
+    !isAllowedPbkdf2Iterations(minIterations) ||
+    !isAllowedPbkdf2Iterations(maxIterations) ||
+    maxIterations < minIterations
+  ) {
     throw new CryptoOperationError("invalid-calibration-bounds");
   }
 
@@ -333,5 +362,79 @@ export async function calibratePbkdf2Iterations(
     return Math.max(1, Math.min(2147483647, Math.round(clamped)));
   } finally {
     zeroizeBytes(passwordBytes);
+  }
+}
+
+export interface FreshIdentityMaterial {
+  publicKey: string;
+  privateKey: CryptoKey;
+  passwordWrap: PasswordWrap;
+  recoveryWrap: RecoveryWrap;
+}
+
+export interface CreateIdentityMaterialOptions extends IdentityBinding {
+  password: string;
+  recoveryKey: Uint8Array;
+  iterations: number;
+  passwordSalt?: Uint8Array;
+  passwordNonce?: Uint8Array;
+  recoveryNonce?: Uint8Array;
+}
+
+export async function createIdentityKeyMaterial(
+  options: CreateIdentityMaterialOptions,
+): Promise<FreshIdentityMaterial> {
+  requireBinding(options);
+  if (!isAllowedPbkdf2Iterations(options.iterations)) {
+    throw new CryptoOperationError("invalid-iterations");
+  }
+  const pair = await generateIdentityKeyPair();
+  const pkcs8 = await exportIdentityPrivateKeyPkcs8(pair.privateKey);
+  try {
+    const publicKey = encodeIdentityPublicKey(await exportIdentityPublicKeyRaw(pair.publicKey));
+    const passwordWrap = await wrapIdentityWithPassword(pkcs8, {
+      password: options.password,
+      userId: options.userId,
+      keyVersion: options.keyVersion,
+      iterations: options.iterations,
+      salt: options.passwordSalt,
+      nonce: options.passwordNonce,
+    });
+    const recoveryWrap = await wrapIdentityWithRecovery(pkcs8, {
+      recoveryKey: options.recoveryKey,
+      userId: options.userId,
+      keyVersion: options.keyVersion,
+      nonce: options.recoveryNonce,
+    });
+    const privateKey = await importIdentityPrivateKeyPkcs8(pkcs8);
+    return { publicKey, privateKey, passwordWrap, recoveryWrap };
+  } finally {
+    zeroizeBytes(pkcs8);
+  }
+}
+
+export async function restoreIdentityPrivateKeyWithPassword(
+  wrapValue: unknown,
+  password: string,
+  binding: IdentityBinding,
+): Promise<CryptoKey> {
+  const pkcs8 = await unwrapIdentityKeyPkcs8WithPassword(wrapValue, password, binding);
+  try {
+    return await importIdentityPrivateKeyPkcs8(pkcs8);
+  } finally {
+    zeroizeBytes(pkcs8);
+  }
+}
+
+export async function restoreIdentityPrivateKeyWithRecovery(
+  wrapValue: unknown,
+  recoveryKey: Uint8Array | string,
+  binding: IdentityBinding,
+): Promise<CryptoKey> {
+  const pkcs8 = await unwrapIdentityKeyPkcs8WithRecovery(wrapValue, recoveryKey, binding);
+  try {
+    return await importIdentityPrivateKeyPkcs8(pkcs8);
+  } finally {
+    zeroizeBytes(pkcs8);
   }
 }

@@ -21,7 +21,7 @@ function passwordWrap(keyVersion = 1) {
     wrapVersion: 1,
     algorithmId: "AES-256-GCM",
     keyVersion,
-    kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 1000, salt: SALT },
+    kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 100_000, salt: SALT },
     nonce: NONCE,
     ciphertext: CIPHERTEXT,
     authTag: TAG,
@@ -154,9 +154,12 @@ describe("record create contract", () => {
   it("enforces envelope, version, crypto, and ID strictness", () => {
     expectInvalid(() => validateRecordCreateBody({ ...workspaceEnvelope(), envelopeVersion: 2 }));
     expectInvalid(() => validateRecordCreateBody({ ...workspaceEnvelope(), schemaVersion: 0 }));
+    expectInvalid(() => validateRecordCreateBody({ ...workspaceEnvelope(), schemaVersion: 2 }));
     expectInvalid(() => validateRecordCreateBody({ ...workspaceEnvelope(), schemaVersion: 2147483648 }));
     expectInvalid(() => validateRecordCreateBody({ ...workspaceEnvelope(), recordId: "r".repeat(129) }));
     expectInvalid(() => validateRecordCreateBody({ ...workspaceEnvelope(), recordId: "" }));
+    expectInvalid(() => validateRecordCreateBody({ ...workspaceEnvelope(), recordId: "   " }));
+    expectInvalid(() => validateRecordCreateBody({ ...workspaceEnvelope(), workspaceId: "w".repeat(129) }));
     expectInvalid(() => validateRecordCreateBody({
       ...workspaceEnvelope(),
       sync: { mutationId: "m".repeat(129), localRevision: 1 },

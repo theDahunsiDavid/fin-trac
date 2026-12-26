@@ -23,7 +23,7 @@ const accountMetadata: RecordEncryptMetadata = {
 
 const workspaceMetadata: RecordEncryptMetadata = {
   envelopeVersion: 1,
-  schemaVersion: 2,
+  schemaVersion: 1,
   recordKind: "workspace",
   recordId: "rec-w1",
   keyScope: "workspace",
@@ -65,7 +65,7 @@ describe("canonical record AAD", () => {
         type: "fintrac-record-aad",
         aadVersion: 1,
         envelopeVersion: 1,
-        schemaVersion: 2,
+        schemaVersion: 1,
         recordKind: "workspace",
         recordId: "rec-w1",
         keyScope: "workspace",
@@ -82,7 +82,6 @@ describe("canonical record AAD", () => {
     const variants = [
       { ...accountMetadata, recordId: "rec-a2", algorithmId: "AES-256-GCM" },
       { ...accountMetadata, recordKind: "financial-account" as const, algorithmId: "AES-256-GCM" },
-      { ...accountMetadata, schemaVersion: 9, algorithmId: "AES-256-GCM" },
       { ...accountMetadata, keyVersion: 2, algorithmId: "AES-256-GCM" },
       { ...accountMetadata, accountId: "acct-b", algorithmId: "AES-256-GCM" },
       { ...workspaceMetadata, workspaceId: "ws-b", algorithmId: "AES-256-GCM" },
@@ -114,6 +113,16 @@ describe("canonical record AAD", () => {
       schemaVersion: 0,
       algorithmId: "AES-256-GCM",
     })).toThrow();
+    expect(() => canonicalRecordAadString({
+      ...accountMetadata,
+      schemaVersion: 2,
+      algorithmId: "AES-256-GCM",
+    })).toThrow();
+    expect(() => canonicalRecordAadString({
+      ...accountMetadata,
+      recordId: "r".repeat(129),
+      algorithmId: "AES-256-GCM",
+    })).toThrow();
   });
 });
 
@@ -141,6 +150,11 @@ describe("record encryption payloads", () => {
     expect(parsed.value.workspaceId).toBeUndefined();
     const decrypted = await decryptRecordPayload(dataKey, parsed.value);
     expect(new TextDecoder().decode(decrypted)).toBe('{"amountMinorUnits":1250,"description":"synthetic"}');
+  });
+
+  it("rejects empty plaintext consistently with non-empty ciphertext validation", async () => {
+    const dataKey = await generateAesGcmKey();
+    await expect(encryptRecordPayload(dataKey, workspaceMetadata, new Uint8Array(0))).rejects.toThrow("empty-plaintext");
   });
 
   it("uses random nonces and ciphertexts per encryption", async () => {
