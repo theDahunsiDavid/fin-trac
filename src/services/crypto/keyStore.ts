@@ -74,80 +74,116 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
   });
 }
 
+function normalizeKeyValidationError(error: unknown): CryptoOperationError {
+  return error instanceof CryptoOperationError
+    ? error
+    : new CryptoOperationError("invalid-key-material");
+}
+
 function requireStoredKey(key: CryptoKey, expectedType: "private" | "secret"): void {
-  if (
-    typeof key !== "object" ||
-    key === null ||
-    typeof key.extractable !== "boolean" ||
-    typeof key.type !== "string"
-  ) {
-    throw new CryptoOperationError("invalid-key-material");
+  try {
+    if (
+      typeof key !== "object" ||
+      key === null ||
+      typeof key.extractable !== "boolean" ||
+      typeof key.type !== "string"
+    ) {
+      throw new CryptoOperationError("invalid-key-material");
+    }
+    const algorithm = (key as { algorithm?: unknown }).algorithm;
+    if (typeof algorithm !== "object" || algorithm === null) {
+      throw new CryptoOperationError("invalid-key-material");
+    }
+    const usages = (key as { usages?: unknown }).usages;
+    if (!Array.isArray(usages) || !usages.every((usage) => typeof usage === "string")) {
+      throw new CryptoOperationError("invalid-key-material");
+    }
+    if (key.extractable !== false) throw new CryptoOperationError("extractable-key-rejected");
+    if (key.type !== expectedType) throw new CryptoOperationError("invalid-key-material");
+  } catch (error) {
+    throw normalizeKeyValidationError(error);
   }
-  if (key.extractable !== false) throw new CryptoOperationError("extractable-key-rejected");
-  if (key.type !== expectedType) throw new CryptoOperationError("invalid-key-material");
 }
 
 function requireIdentityPrivateKey(key: CryptoKey): void {
   requireStoredKey(key, "private");
-  const algorithm = key.algorithm as { name?: string; namedCurve?: string };
-  if (algorithm.name !== "ECDH" || algorithm.namedCurve !== "P-256") {
-    throw new CryptoOperationError("invalid-key-material");
-  }
-  if (!key.usages.includes("deriveBits")) {
-    throw new CryptoOperationError("invalid-key-material");
+  try {
+    const algorithm = key.algorithm as { name?: unknown; namedCurve?: unknown };
+    if (algorithm.name !== "ECDH" || algorithm.namedCurve !== "P-256") {
+      throw new CryptoOperationError("invalid-key-material");
+    }
+    const usages = key.usages as string[];
+    if (!usages.includes("deriveBits")) {
+      throw new CryptoOperationError("invalid-key-material");
+    }
+  } catch (error) {
+    throw normalizeKeyValidationError(error);
   }
 }
 
 function requireDataKey(key: CryptoKey): void {
   requireStoredKey(key, "secret");
-  const algorithm = key.algorithm as { name?: string; length?: number };
-  if (algorithm.name !== "AES-GCM" || algorithm.length !== 256) {
-    throw new CryptoOperationError("invalid-key-material");
-  }
-  if (!key.usages.includes("encrypt") || !key.usages.includes("decrypt")) {
-    throw new CryptoOperationError("invalid-key-material");
+  try {
+    const algorithm = key.algorithm as { name?: unknown; length?: unknown };
+    if (algorithm.name !== "AES-GCM" || algorithm.length !== 256) {
+      throw new CryptoOperationError("invalid-key-material");
+    }
+    const usages = key.usages as string[];
+    if (!usages.includes("encrypt") || !usages.includes("decrypt")) {
+      throw new CryptoOperationError("invalid-key-material");
+    }
+  } catch (error) {
+    throw normalizeKeyValidationError(error);
   }
 }
 
 function validateStoredIdentity(value: unknown, expectedUserId: string): StoredIdentityKey {
-  if (!isPlainObject(value)) throw new CryptoOperationError("invalid-key-material");
-  if (value.userId !== expectedUserId) throw new CryptoOperationError("invalid-key-material");
-  const publicKey = validateIdentityPublicKey(value.publicKey);
-  if (!publicKey.ok || !isPositiveInt32(value.keyVersion)) {
-    throw new CryptoOperationError("invalid-key-material");
+  try {
+    if (!isPlainObject(value)) throw new CryptoOperationError("invalid-key-material");
+    if (value.userId !== expectedUserId) throw new CryptoOperationError("invalid-key-material");
+    const publicKey = validateIdentityPublicKey(value.publicKey);
+    if (!publicKey.ok || !isPositiveInt32(value.keyVersion)) {
+      throw new CryptoOperationError("invalid-key-material");
+    }
+    const privateKey = value.privateKey as CryptoKey;
+    requireIdentityPrivateKey(privateKey);
+    return {
+      userId: expectedUserId,
+      publicKey: publicKey.value,
+      keyVersion: value.keyVersion,
+      privateKey,
+    };
+  } catch (error) {
+    throw normalizeKeyValidationError(error);
   }
-  const privateKey = value.privateKey as CryptoKey;
-  requireIdentityPrivateKey(privateKey);
-  return {
-    userId: expectedUserId,
-    publicKey: publicKey.value,
-    keyVersion: value.keyVersion,
-    privateKey,
-  };
 }
 
 function validateStoredDataKey(
   value: unknown,
   expected: { scope: KeyScope; routeId: string; dataKeyId: string; keyVersion: number },
 ): StoredDataKey {
-  if (!isPlainObject(value)) throw new CryptoOperationError("invalid-key-material");
-  if (
-    value.scope !== expected.scope ||
-    value.routeId !== expected.routeId ||
-    value.dataKeyId !== expected.dataKeyId ||
-    value.keyVersion !== expected.keyVersion
-  ) {
-    throw new CryptoOperationError("invalid-key-material");
+  try {
+    if (!isPlainObject(value)) throw new CryptoOperationError("invalid-key-material");
+    if (
+      value.scope !== expected.scope ||
+      value.routeId !== expected.routeId ||
+      value.dataKeyId !== expected.dataKeyId ||
+      value.keyVersion !== expected.keyVersion
+    ) {
+      throw new CryptoOperationError("invalid-key-material");
+    }
+    const key = value.key as CryptoKey;
+    requireDataKey(key);
+    return {
+      scope: expected.scope,
+      routeId: expected.routeId,
+      dataKeyId: expected.dataKeyId,
+      keyVersion: expected.keyVersion,
+      key,
+    };
+  } catch (error) {
+    throw normalizeKeyValidationError(error);
   }
-  const key = value.key as CryptoKey;
-  requireDataKey(key);
-  return {
-    scope: expected.scope,
-    routeId: expected.routeId,
-    dataKeyId: expected.dataKeyId,
-    keyVersion: expected.keyVersion,
-    key,
-  };
 }
 
 export async function storeIdentityKey(entry: StoredIdentityKey): Promise<void> {
@@ -159,39 +195,65 @@ export async function storeIdentityKey(entry: StoredIdentityKey): Promise<void> 
 
   const db = await openKeyStoreDb();
   try {
-    const transaction = db.transaction(IDENTITY_KEY_STORE, "readwrite");
-    const done = transactionDone(transaction);
-    const store = transaction.objectStore(IDENTITY_KEY_STORE);
-    try {
-      const existing = await requestResult<unknown>(store.get(entry.userId));
-      if (existing !== undefined) {
-        const existingIdentity = validateStoredIdentity(existing, entry.userId);
-        // Item 4 single-version invariant: one identity version per user.
-        if (
-          existingIdentity.keyVersion !== entry.keyVersion ||
-          existingIdentity.publicKey !== publicKey.value
-        ) {
-          throw new CryptoOperationError("identity-key-version-conflict");
+    // Keep the whole read/validate/write sequence in one uninterrupted IDB
+    // request chain (no await between requests), avoiding browser-specific
+    // transaction-inactive behavior.
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(IDENTITY_KEY_STORE, "readwrite");
+      const store = transaction.objectStore(IDENTITY_KEY_STORE);
+      let settled = false;
+      let failure: CryptoOperationError | null = null;
+
+      const fail = (error: unknown): void => {
+        if (settled) return;
+        settled = true;
+        failure = normalizeKeyValidationError(error);
+        try {
+          transaction.abort();
+        } catch {
+          // transaction may already be aborting/complete
         }
-      }
-      await requestResult(
-        store.put({
-          userId: entry.userId,
-          publicKey: publicKey.value,
-          keyVersion: entry.keyVersion,
-          privateKey: entry.privateKey,
-        }),
-      );
-      await done;
-    } catch (error) {
-      try {
-        transaction.abort();
-      } catch {
-        // transaction may already be complete/aborted
-      }
-      await done.catch(() => undefined);
-      throw error;
-    }
+        reject(failure);
+      };
+
+      transaction.onerror = () => fail(new CryptoOperationError("key-store-error"));
+      transaction.onabort = () => fail(failure ?? new CryptoOperationError("key-store-error"));
+      transaction.oncomplete = () => {
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      };
+
+      const getRequest = store.get(entry.userId);
+      getRequest.onerror = () => fail(new CryptoOperationError("key-store-error"));
+      getRequest.onsuccess = () => {
+        if (settled) return;
+        try {
+          const existing = getRequest.result as unknown;
+          if (existing !== undefined) {
+            const existingIdentity = validateStoredIdentity(existing, entry.userId);
+            // Item 4 single-version invariant: one identity version per user.
+            if (
+              existingIdentity.keyVersion !== entry.keyVersion ||
+              existingIdentity.publicKey !== publicKey.value
+            ) {
+              fail(new CryptoOperationError("identity-key-version-conflict"));
+              return;
+            }
+          }
+          const putRequest = store.put({
+            userId: entry.userId,
+            publicKey: publicKey.value,
+            keyVersion: entry.keyVersion,
+            privateKey: entry.privateKey,
+          });
+          putRequest.onerror = () => fail(new CryptoOperationError("key-store-error"));
+        } catch (error) {
+          fail(error);
+        }
+      };
+    });
   } finally {
     db.close();
   }

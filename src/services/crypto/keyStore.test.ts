@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { importAesGcmKey } from "./aesGcm";
 import { encodeBase64Url } from "./base64url";
+import { CryptoOperationError } from "./errors";
 import { generateDataKeyRaw, unwrapDataKeyForOwner, wrapDataKeyForOwner } from "./dataKeyWrap";
 import {
   encodeIdentityPublicKey,
@@ -57,6 +58,68 @@ async function writeRawRecord(storeName: string, value: Record<string, unknown>)
   } finally {
     db.close();
   }
+}
+
+function installMemoryStorage(name: "localStorage" | "sessionStorage"): {
+  map: Map<string, string>;
+  restore: () => void;
+} {
+  const map = new Map<string, string>([["sentinel", "keep"]]);
+  const storage = {
+    get length() {
+      return map.size;
+    },
+    clear: vi.fn(() => map.clear()),
+    getItem: vi.fn((key: string) => map.get(key) ?? null),
+    key: vi.fn((index: number) => Array.from(map.keys())[index] ?? null),
+    removeItem: vi.fn((key: string) => {
+      map.delete(key);
+    }),
+    setItem: vi.fn((key: string, value: string) => {
+      map.set(String(key), String(value));
+    }),
+  } as unknown as Storage;
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+  Object.defineProperty(globalThis, name, { value: storage, configurable: true, writable: true });
+  return {
+    map,
+    restore: () => {
+      if (descriptor) {
+        Object.defineProperty(globalThis, name, descriptor);
+      } else {
+        delete (globalThis as Record<string, unknown>)[name];
+      }
+    },
+  };
+}
+
+async function readAllDatabasesRecords(): Promise<
+  { database: string; store: string; values: unknown[] }[]
+> {
+  const databases = await indexedDB.databases();
+  const result: { database: string; store: string; values: unknown[] }[] = [];
+  for (const database of databases) {
+    if (!database.name) continue;
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(database.name as string);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      for (const storeName of Array.from(db.objectStoreNames)) {
+        const values = await new Promise<unknown[]>((resolve, reject) => {
+          const transaction = db.transaction(storeName, "readonly");
+          const request = transaction.objectStore(storeName).getAll();
+          request.onsuccess = () => resolve(request.result as unknown[]);
+          request.onerror = () => reject(request.error);
+        });
+        result.push({ database: database.name, store: storeName, values });
+      }
+    } finally {
+      db.close();
+    }
+  }
+  return result;
 }
 
 function collectPrimitiveValues(
@@ -310,6 +373,100 @@ describe("separate key-material IndexedDB", () => {
       key: aes128,
     });
     await expect(getDataKey("workspace", "ws-a", "key-ws-a", 1)).rejects.toThrow("invalid-key-material");
+  });
+
+  it("normalizes malformed stored key records to CryptoOperationError", async () => {
+    const pair = await generateIdentityKeyPair();
+    const publicKey = encodeIdentityPublicKey(await exportIdentityPublicKeyRaw(pair.publicKey));
+    const malformedIdentityRecords = [
+      { userId: USER_A, publicKey, keyVersion: 1, privateKey: null },
+      { userId: USER_A, publicKey, keyVersion: 1, privateKey: { type: "private", extractable: false, usages: [] } },
+      {
+        userId: USER_A,
+        publicKey,
+        keyVersion: 1,
+        privateKey: { type: "private", extractable: false, algorithm: { name: "ECDH", namedCurve: "P-256" } },
+      },
+      {
+        userId: USER_A,
+        publicKey,
+        keyVersion: 1,
+        privateKey: { type: "private", extractable: false, algorithm: { name: "ECDH", namedCurve: "P-256" }, usages: "deriveBits" },
+      },
+    ];
+    for (const record of malformedIdentityRecords) {
+      await writeRawRecord("identityKeys", record);
+      await expect(getIdentityKey(USER_A)).rejects.toMatchObject({
+        name: "CryptoOperationError",
+        code: "invalid-key-material",
+      });
+      await expect(getIdentityKey(USER_A)).rejects.toBeInstanceOf(CryptoOperationError);
+    }
+
+    const malformedDataRecords = [
+      { scope: "workspace", routeId: "ws-a", dataKeyId: "key-ws-a", keyVersion: 1, key: null },
+      { scope: "workspace", routeId: "ws-a", dataKeyId: "key-ws-a", keyVersion: 1, key: { type: "secret", extractable: false } },
+      {
+        scope: "workspace",
+        routeId: "ws-a",
+        dataKeyId: "key-ws-a",
+        keyVersion: 1,
+        key: { type: "secret", extractable: false, algorithm: { name: "AES-GCM", length: 256 }, usages: null },
+      },
+    ];
+    for (const record of malformedDataRecords) {
+      await writeRawRecord("dataKeys", record);
+      await expect(getDataKey("workspace", "ws-a", "key-ws-a", 1)).rejects.toMatchObject({
+        name: "CryptoOperationError",
+        code: "invalid-key-material",
+      });
+    }
+  });
+
+  it("does not write local/session storage or unexpected IndexedDB databases", async () => {
+    const local = installMemoryStorage("localStorage");
+    const session = installMemoryStorage("sessionStorage");
+    try {
+      const pair = await generateIdentityKeyPair();
+      const pkcs8 = await exportIdentityPrivateKeyPkcs8(pair.privateKey);
+      const publicKey = encodeIdentityPublicKey(await exportIdentityPublicKeyRaw(pair.publicKey));
+      const rawDataKey = generateDataKeyRaw();
+      await storeIdentityKey({
+        userId: USER_A,
+        publicKey,
+        keyVersion: 1,
+        privateKey: await importIdentityPrivateKeyPkcs8(pkcs8),
+      });
+      await storeDataKey({
+        scope: "workspace",
+        routeId: "ws-a",
+        dataKeyId: "key-ws-a",
+        keyVersion: 1,
+        key: await importAesGcmKey(rawDataKey, ["encrypt", "decrypt"], false),
+      });
+      expect(local.map.size).toBe(1);
+      expect(local.map.get("sentinel")).toBe("keep");
+      expect(session.map.size).toBe(1);
+      expect(session.map.get("sentinel")).toBe("keep");
+
+      const databases = await indexedDB.databases();
+      expect(databases.map((database) => database.name)).toEqual([KEY_STORE_DB_NAME]);
+      const databaseRecords = await readAllDatabasesRecords();
+      const values: unknown[] = [];
+      let binaryFound = false;
+      for (const entry of databaseRecords) {
+        binaryFound = collectPrimitiveValues(entry.values, values).binaryFound || binaryFound;
+      }
+      expect(binaryFound).toBe(false);
+      const serializedValues = JSON.stringify(values);
+      expect(serializedValues).not.toContain(encodeBase64Url(pkcs8));
+      expect(serializedValues).not.toContain(encodeBase64Url(rawDataKey));
+      expect(local.map.size).toBe(1);
+      expect(session.map.size).toBe(1);
+    } finally {
+      local.restore();
+      session.restore();
+    }
   });
 
   it("enforces the single-version identity invariant for a user", async () => {

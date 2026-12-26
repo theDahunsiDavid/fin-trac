@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { validateDataKeyWrap } from "../../domain/keyMaterial";
 import { decodeBase64Url, encodeBase64Url } from "./base64url";
 import {
+  createDataKeyForOwner,
   generateDataKeyRaw,
   importDataKey,
   unwrapDataKeyForOwner,
@@ -94,6 +95,46 @@ describe("ECDH+HKDF data-key wrap", () => {
       sync: { mutationId: "mut-1", localRevision: 1 },
     });
     expect(new TextDecoder().decode(decrypted)).toBe("synthetic data");
+  });
+
+  it("creates and wraps a nonextractable data key in one combined helper", async () => {
+    const owner = await identityFor();
+    const created = await createDataKeyForOwner({
+      ...binding,
+      ownerPublicKey: owner.publicKey,
+    });
+    expect(created.key.extractable).toBe(false);
+    expect(created.key.type).toBe("secret");
+    expect(created.key.usages).toEqual(expect.arrayContaining(["encrypt", "decrypt"]));
+    expect(validateDataKeyWrap(created.wrap).ok).toBe(true);
+    const unwrapped = await unwrapDataKeyForOwner(created.wrap, owner.pkcs8Import, binding);
+    expect(unwrapped.extractable).toBe(false);
+    const plaintext = new TextEncoder().encode("combined helper data");
+    const metadata: RecordEncryptMetadata = {
+      envelopeVersion: 1,
+      schemaVersion: 1,
+      recordKind: "ledger-entry",
+      recordId: "rec-combined",
+      keyScope: "account",
+      accountId: "acct-a",
+      keyVersion: 1,
+    };
+    const payload = await encryptRecordPayload(created.key, metadata, plaintext);
+    const decrypted = await decryptRecordPayload(unwrapped, {
+      envelopeVersion: 1,
+      schemaVersion: 1,
+      recordKind: "ledger-entry",
+      recordId: "rec-combined",
+      accountId: "acct-a",
+      keyScope: "account",
+      crypto: payload,
+      sync: { mutationId: "mut-combined", localRevision: 1 },
+    });
+    expect(new TextDecoder().decode(decrypted)).toBe("combined helper data");
+    await expect(unwrapDataKeyForOwner(created.wrap, owner.pkcs8Import, {
+      ...binding,
+      recipientUserId: USER_B,
+    })).rejects.toThrow();
   });
 
   it("uses a fresh ephemeral key, salt, and nonce per wrap", async () => {
