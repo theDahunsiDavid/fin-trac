@@ -26,6 +26,9 @@ import {
   storeIdentityKey,
 } from "../../src/services/crypto/keyStore";
 import type { PasswordWrap, RecoveryWrap } from "../../src/domain/keyMaterial";
+import healthHandler from "../../api/health";
+import recordsHandlerForRevokedTest from "../../api/records";
+import workspacesHandlerForRevokedTest from "../../api/workspaces";
 import {
   ITEM4_ENABLED,
   callHandler,
@@ -34,6 +37,7 @@ import {
   signUpSyntheticUser,
   type LocalConfig,
 } from "./helpers";
+import { createDataKey, createIdentityUser, makeRecordBody, workspaceMetadata } from "./support";
 
 const describeLocal = ITEM4_ENABLED ? describe : describe.skip;
 
@@ -80,7 +84,7 @@ describeLocal("Item 4 Phase 4 identity/device/bootstrap APIs (local Supabase)", 
       password,
       userId: userA.userId,
       keyVersion: 1,
-      iterations: 1000,
+      iterations: 100_000,
     });
     const recoveryKey = generateRecoveryKey();
     const recoveryKeyEncoded = encodeRecoveryKey(recoveryKey);
@@ -316,7 +320,7 @@ describeLocal("Item 4 Phase 4 identity/device/bootstrap APIs (local Supabase)", 
       newPassword,
       userId: userA.userId,
       keyVersion: 1,
-      iterations: 1000,
+      iterations: 100_000,
     });
     const patchInvalidWrap = await callHandler(identityKeysHandler, {
       method: "PATCH",
@@ -489,5 +493,89 @@ describeLocal("Item 4 Phase 4 identity/device/bootstrap APIs (local Supabase)", 
       deviceId: devA4,
     });
     expect(replacementAgainBootstrap.status).toBe(200);
+  }, 60000);
+
+  it("rejects revoked-device headers across every protected handler", async () => {
+    const suffix = randomUUID().slice(0, 8);
+    const setup = await createIdentityUser(config, `p4rev-${suffix}`);
+    const revokedDevice = `dev-revoked-${suffix}`;
+    const registerRevoked = await callHandler(devicesHandler, {
+      method: "POST",
+      path: "/api/devices",
+      token: setup.user.accessToken,
+      body: { deviceId: revokedDevice },
+    });
+    expect(registerRevoked.status).toBe(201);
+    const revoke = await callHandler(devicesHandler, {
+      method: "DELETE",
+      path: `/api/devices?deviceId=${revokedDevice}`,
+      token: setup.user.accessToken,
+      deviceId: setup.deviceId,
+    });
+    expect(revoke.status).toBe(200);
+
+    const ws = `ws-revoked-dev-${suffix}`;
+    const key = await createDataKey(setup, "workspace", ws, `key-revoked-dev-${suffix}`);
+    const recordBody = await makeRecordBody(
+      key.key,
+      workspaceMetadata(ws, `rec-revoked-dev-${suffix}`),
+      "synthetic",
+      `mut-revoked-dev-${suffix}`,
+    );
+    const protectedCalls = [
+      await callHandler(identityKeysHandler, {
+        path: "/api/identity-keys",
+        token: setup.user.accessToken,
+        deviceId: revokedDevice,
+      }),
+      await callHandler(identityKeysHandler, {
+        method: "PATCH",
+        path: "/api/identity-keys",
+        token: setup.user.accessToken,
+        deviceId: revokedDevice,
+        body: { expectedRevision: 1, passwordWrap: setup.passwordWrap },
+      }),
+      await callHandler(bootstrapHandler, {
+        path: "/api/bootstrap",
+        token: setup.user.accessToken,
+        deviceId: revokedDevice,
+      }),
+      await callHandler(workspacesHandlerForRevokedTest, {
+        method: "POST",
+        path: "/api/workspaces",
+        token: setup.user.accessToken,
+        deviceId: revokedDevice,
+        body: { workspaceId: ws, workspaceKey: key.bundle },
+      }),
+      await callHandler(recordsHandlerForRevokedTest, {
+        path: `/api/records?scope=workspace&scopeId=${ws}`,
+        token: setup.user.accessToken,
+        deviceId: revokedDevice,
+      }),
+      await callHandler(recordsHandlerForRevokedTest, {
+        method: "POST",
+        path: "/api/records",
+        token: setup.user.accessToken,
+        deviceId: revokedDevice,
+        body: recordBody,
+      }),
+      await callHandler(devicesHandler, {
+        method: "DELETE",
+        path: `/api/devices?deviceId=${setup.deviceId}`,
+        token: setup.user.accessToken,
+        deviceId: revokedDevice,
+      }),
+    ];
+    for (const response of protectedCalls) {
+      expect(response.status).toBe(403);
+      expect(response.body).toEqual({ error: { code: "inactive-device" } });
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+    const health = await callHandler(healthHandler, {
+      path: "/api/health",
+      deviceId: revokedDevice,
+    });
+    expect(health.status).toBe(200);
+    expect(health.body).toEqual({ ok: true });
   }, 60000);
 });

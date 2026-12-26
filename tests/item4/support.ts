@@ -97,7 +97,7 @@ export async function createIdentityUser(
     password,
     userId: user.userId,
     keyVersion: 1,
-    iterations: 1000,
+    iterations: 100_000,
   });
   const recoveryKey = generateRecoveryKey();
   const recoveryKeyEncoded = encodeRecoveryKey(recoveryKey);

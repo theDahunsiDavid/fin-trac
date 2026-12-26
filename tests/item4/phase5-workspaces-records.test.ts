@@ -85,7 +85,7 @@ describeLocal("Item 4 Phase 5 workspace bootstrap and encrypted records APIs (lo
       password,
       userId: user.userId,
       keyVersion: 1,
-      iterations: 1000,
+      iterations: 100_000,
     });
     const recoveryKey = generateRecoveryKey();
     const recoveryWrap = await wrapIdentityWithRecovery(pkcs8, {
@@ -638,6 +638,95 @@ describeLocal("Item 4 Phase 5 workspace bootstrap and encrypted records APIs (lo
     expect(limit100NextBody.records).toHaveLength(1);
     expect(limit100NextBody.hasMore).toBe(false);
     expect(limit100NextBody.nextCursor).toBeNull();
+
+    // Exactly 100 records at limit=100 reports hasMore false and no next cursor.
+    const wsExact = `ws-exact-${suffix}`;
+    psqlLocal(`
+      insert into public.workspaces (id, owner_user_id) values ('${wsExact}', '${userA.user.userId}');
+      insert into public.workspace_memberships (workspace_id, user_id, role, status)
+        values ('${wsExact}', '${userA.user.userId}', 'owner', 'active');
+      insert into public.sync_cursors (scope, scope_id, workspace_id, last_cursor)
+        values ('workspace', '${wsExact}', '${wsExact}', 100);
+      insert into public.encrypted_records (
+        record_id, actor_user_id, scope, scope_id, workspace_id, account_id, key_scope,
+        mutation_id, envelope_version, schema_version, record_kind,
+        crypto_algorithm_id, crypto_key_version, crypto_nonce, crypto_ciphertext, crypto_auth_tag,
+        local_revision, server_revision, server_cursor
+      )
+      select
+        'rec-exact-${suffix}-' || g,
+        '${userA.user.userId}',
+        'workspace', '${wsExact}', '${wsExact}', null, 'workspace',
+        'mut-exact-${suffix}-' || g, 1, 1, 'workspace',
+        'AES-256-GCM', 1, repeat('A', 16), 'AAAA', repeat('A', 22),
+        1, 1, g
+      from generate_series(1, 100) g;
+    `);
+    const exact100Response = await callHandler(recordsHandler, {
+      path: `/api/records?scope=workspace&scopeId=${wsExact}&limit=100`,
+      token: userA.user.accessToken,
+      deviceId: userA.deviceId,
+    });
+    expect(exact100Response.status).toBe(200);
+    const exact100 = exact100Response.body as ListResponse;
+    expect(exact100.records).toHaveLength(100);
+    expect(exact100.hasMore).toBe(false);
+    expect(exact100.nextCursor).toBeNull();
+    expect(exact100.records[0]?.ack?.serverCursor).toBe("1");
+    expect(exact100.records[99]?.ack?.serverCursor).toBe("100");
+
+    // Large cursor values (> Number.MAX_SAFE_INTEGER) round-trip through append and list.
+    const wsBig = `ws-big-${suffix}`;
+    const keyWsBig = await createDataKey(userA, "workspace", wsBig, `key-ws-big-${suffix}`);
+    const wsBigCreate = await callHandler(workspacesHandler, {
+      method: "POST",
+      path: "/api/workspaces",
+      token: userA.user.accessToken,
+      deviceId: userA.deviceId,
+      body: { workspaceId: wsBig, workspaceKey: keyWsBig.bundle },
+    });
+    expect(wsBigCreate.status).toBe(201);
+    psqlLocal(`
+      update public.sync_cursors set last_cursor = 9007199254740993
+      where scope = 'workspace' and scope_id = '${wsBig}';
+    `);
+    const recBig = `rec-big-${suffix}`;
+    const bigAppend = await appendEncrypted(
+      userA,
+      keyWsBig.key,
+      {
+        envelopeVersion: 1,
+        schemaVersion: 1,
+        recordKind: "workspace",
+        recordId: recBig,
+        keyScope: "workspace",
+        workspaceId: wsBig,
+        keyVersion: 1,
+      },
+      "large cursor workspace record",
+      `mut-big-${suffix}`,
+    );
+    expect(bigAppend.status).toBe(201);
+    expect((bigAppend.body as RecordResponse).ack.serverCursor).toBe("9007199254740994");
+    const bigPageResponse = await callHandler(recordsHandler, {
+      path: `/api/records?scope=workspace&scopeId=${wsBig}&cursor=9007199254740993&limit=1`,
+      token: userA.user.accessToken,
+      deviceId: userA.deviceId,
+    });
+    expect(bigPageResponse.status).toBe(200);
+    const bigPage = bigPageResponse.body as ListResponse;
+    expect(bigPage.records.map((record) => record.recordId)).toEqual([recBig]);
+    expect(bigPage.records[0]?.ack?.serverCursor).toBe("9007199254740994");
+    expect(bigPage.hasMore).toBe(false);
+    expect(bigPage.nextCursor).toBeNull();
+    const bigExhausted = await callHandler(recordsHandler, {
+      path: `/api/records?scope=workspace&scopeId=${wsBig}&cursor=9007199254740994&limit=50`,
+      token: userA.user.accessToken,
+      deviceId: userA.deviceId,
+    });
+    expect(bigExhausted.status).toBe(200);
+    expect((bigExhausted.body as ListResponse).records).toEqual([]);
+    expect((bigExhausted.body as ListResponse).nextCursor).toBeNull();
 
     for (const path of [
       `/api/records?scope=workspace&scopeId=${wsA}&limit=101`,

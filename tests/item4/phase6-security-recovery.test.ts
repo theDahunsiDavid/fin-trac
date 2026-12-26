@@ -479,7 +479,7 @@ describeLocal("Item 4 Phase 6 security and fresh-device recovery (local Supabase
       newPassword,
       userId: userA.user.userId,
       keyVersion: 1,
-      iterations: 1000,
+      iterations: 100_000,
     });
     const patchRewrap = await callHandler(identityKeysHandler, {
       method: "PATCH",

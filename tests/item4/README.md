@@ -27,6 +27,10 @@ ITEM4_LOCAL_SUPABASE=1 npx vitest run tests/item4
 ITEM4_LOCAL_SUPABASE=1 ITEM4_BACKUP_DRILL=1 npx vitest run tests/item4/backup-drill.test.ts
 ```
 
+**Do not run the backup drill concurrently with other integration files/tests.** It resets the
+local database between dump and restore, which would disrupt other local integration workers;
+run it separately/sequentially against a fresh local stack.
+
 Without `ITEM4_LOCAL_SUPABASE=1`, these files are skipped so the normal unit suite stays offline
 and green. The backup drill writes its dump to a temporary directory outside the repo and removes
 it afterward.
