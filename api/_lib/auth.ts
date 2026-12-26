@@ -91,3 +91,8 @@ export async function authenticate(
 
   return { user, supabase, deviceId };
 }
+
+export function requireActiveDeviceId(context: ApiContext): string {
+  if (context.deviceId === null) throw new ApiError(403, "inactive-device");
+  return context.deviceId;
+}
