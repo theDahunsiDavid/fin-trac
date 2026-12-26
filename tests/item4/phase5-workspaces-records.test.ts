@@ -803,7 +803,7 @@ describeLocal("Item 4 Phase 5 workspace bootstrap and encrypted records APIs (lo
     });
     expect(bAfterWsMembershipRevoked.status).toBe(404);
 
-    // Concurrent duplicate submissions collapse to one row and one ack.
+    // Concurrent duplicate submissions converge to one row and one ack.
     const concDupRec = `rec-dup-${suffix}`;
     const concDupMut = `mut-dup-${suffix}`;
     const concDupMeta = workspaceMeta(concDupRec);
