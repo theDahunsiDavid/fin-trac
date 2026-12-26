@@ -41,6 +41,46 @@ async function readAllRecords(storeName: string): Promise<Record<string, unknown
   }
 }
 
+async function writeRawRecord(storeName: string, value: Record<string, unknown>): Promise<void> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(KEY_STORE_DB_NAME, 1);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(storeName, "readwrite");
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.objectStore(storeName).put(value);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+function collectPrimitiveValues(
+  value: unknown,
+  values: unknown[],
+): { binaryFound: boolean } {
+  if (value instanceof CryptoKey) return { binaryFound: false };
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return { binaryFound: true };
+  if (Array.isArray(value)) {
+    let binaryFound = false;
+    for (const item of value) binaryFound = collectPrimitiveValues(item, values).binaryFound || binaryFound;
+    return { binaryFound };
+  }
+  if (typeof value === "object" && value !== null) {
+    let binaryFound = false;
+    for (const child of Object.values(value)) {
+      binaryFound = collectPrimitiveValues(child, values).binaryFound || binaryFound;
+    }
+    return { binaryFound };
+  }
+  values.push(value);
+  return { binaryFound: false };
+}
+
 beforeEach(async () => {
   await clearKeyStore();
 });
@@ -168,12 +208,23 @@ describe("separate key-material IndexedDB", () => {
         expect(Object.keys(record)).not.toContain(forbiddenField);
       }
     }
-    const serialized = JSON.stringify([
-      ...identityRecords.map((record) => Object.keys(record)),
-      ...dataRecords.map((record) => Object.keys(record)),
-    ]);
-    expect(serialized).not.toContain(encodeBase64Url(pkcs8));
-    expect(serialized).not.toContain(encodeBase64Url(rawDataKey));
+    const allValues: unknown[] = [];
+    for (const record of [...identityRecords, ...dataRecords]) {
+      expect(collectPrimitiveValues(record, allValues).binaryFound).toBe(false);
+    }
+    const identityValues: unknown[] = [];
+    collectPrimitiveValues(identityRecords[0], identityValues);
+    const dataValues: unknown[] = [];
+    collectPrimitiveValues(dataRecords[0], dataValues);
+    expect(identityValues.filter((value) => typeof value === "string").sort()).toEqual(
+      [publicKey, USER_A].sort(),
+    );
+    expect(dataValues.filter((value) => typeof value === "string").sort()).toEqual(
+      ["account", "acct-a", "key-acct-a"].sort(),
+    );
+    const serializedValues = JSON.stringify(allValues);
+    expect(serializedValues).not.toContain(encodeBase64Url(pkcs8));
+    expect(serializedValues).not.toContain(encodeBase64Url(rawDataKey));
   });
 
   it("keeps key material in its own database and never touches FinTracDB", async () => {
@@ -189,6 +240,118 @@ describe("separate key-material IndexedDB", () => {
     const databases = await indexedDB.databases();
     expect(databases.some((database) => database.name === KEY_STORE_DB_NAME)).toBe(true);
     expect(databases.some((database) => database.name === "FinTracDB")).toBe(false);
+  });
+
+  it("rejects invalid key algorithms/usages on store and on read", async () => {
+    const exportablePair = await generateIdentityKeyPair();
+    const publicKey = encodeIdentityPublicKey(await exportIdentityPublicKeyRaw(exportablePair.publicKey));
+    const p384Pair = (await crypto.subtle.generateKey(
+      { name: "ECDH", namedCurve: "P-384" },
+      false,
+      ["deriveBits"],
+    )) as CryptoKeyPair;
+    await expect(storeIdentityKey({
+      userId: USER_A,
+      publicKey,
+      keyVersion: 1,
+      privateKey: p384Pair.privateKey,
+    })).rejects.toThrow("invalid-key-material");
+
+    const aes128 = (await crypto.subtle.generateKey(
+      { name: "AES-GCM", length: 128 },
+      false,
+      ["encrypt", "decrypt"],
+    )) as CryptoKey;
+    await expect(storeDataKey({
+      scope: "workspace",
+      routeId: "ws-a",
+      dataKeyId: "key-ws-a",
+      keyVersion: 1,
+      key: aes128,
+    })).rejects.toThrow("invalid-key-material");
+
+    const encryptOnly = (await crypto.subtle.generateKey(
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt"],
+    )) as CryptoKey;
+    await expect(storeDataKey({
+      scope: "workspace",
+      routeId: "ws-a",
+      dataKeyId: "key-ws-a",
+      keyVersion: 1,
+      key: encryptOnly,
+    })).rejects.toThrow("invalid-key-material");
+
+    const validPrivate = await importIdentityPrivateKeyPkcs8(
+      await exportIdentityPrivateKeyPkcs8(exportablePair.privateKey),
+    );
+    await storeIdentityKey({ userId: USER_A, publicKey, keyVersion: 1, privateKey: validPrivate });
+    await writeRawRecord("identityKeys", {
+      userId: USER_A,
+      publicKey,
+      keyVersion: 1,
+      privateKey: aes128,
+    });
+    await expect(getIdentityKey(USER_A)).rejects.toThrow("invalid-key-material");
+
+    await storeDataKey({
+      scope: "workspace",
+      routeId: "ws-a",
+      dataKeyId: "key-ws-a",
+      keyVersion: 1,
+      key: await importAesGcmKey(new Uint8Array(32).fill(9), ["encrypt", "decrypt"], false),
+    });
+    await writeRawRecord("dataKeys", {
+      scope: "workspace",
+      routeId: "ws-a",
+      dataKeyId: "key-ws-a",
+      keyVersion: 1,
+      key: aes128,
+    });
+    await expect(getDataKey("workspace", "ws-a", "key-ws-a", 1)).rejects.toThrow("invalid-key-material");
+  });
+
+  it("enforces the single-version identity invariant for a user", async () => {
+    const firstPair = await generateIdentityKeyPair();
+    const firstPublicKey = encodeIdentityPublicKey(await exportIdentityPublicKeyRaw(firstPair.publicKey));
+    const firstPrivateKey = await importIdentityPrivateKeyPkcs8(
+      await exportIdentityPrivateKeyPkcs8(firstPair.privateKey),
+    );
+    await storeIdentityKey({
+      userId: USER_A,
+      publicKey: firstPublicKey,
+      keyVersion: 1,
+      privateKey: firstPrivateKey,
+    });
+    // Same version/public key may overwrite (e.g., restored again).
+    await expect(storeIdentityKey({
+      userId: USER_A,
+      publicKey: firstPublicKey,
+      keyVersion: 1,
+      privateKey: firstPrivateKey,
+    })).resolves.toBeUndefined();
+
+    const secondPair = await generateIdentityKeyPair();
+    const secondPublicKey = encodeIdentityPublicKey(await exportIdentityPublicKeyRaw(secondPair.publicKey));
+    const secondPrivateKey = await importIdentityPrivateKeyPkcs8(
+      await exportIdentityPrivateKeyPkcs8(secondPair.privateKey),
+    );
+    await expect(storeIdentityKey({
+      userId: USER_A,
+      publicKey: secondPublicKey,
+      keyVersion: 2,
+      privateKey: secondPrivateKey,
+    })).rejects.toThrow("identity-key-version-conflict");
+    await expect(storeIdentityKey({
+      userId: USER_A,
+      publicKey: secondPublicKey,
+      keyVersion: 1,
+      privateKey: secondPrivateKey,
+    })).rejects.toThrow("identity-key-version-conflict");
+    const retained = await getIdentityKey(USER_A);
+    expect(retained?.keyVersion).toBe(1);
+    expect(retained?.publicKey).toBe(firstPublicKey);
   });
 
   it("rejects extractable keys and malformed entries", async () => {

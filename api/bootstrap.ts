@@ -50,6 +50,7 @@ export default async function handler(request: Request): Promise<Response> {
       .select("device_id, created_at, last_seen_at")
       .eq("device_id", deviceId)
       .eq("user_id", userId)
+      .is("revoked_at", null)
       .maybeSingle();
     throwIfDatabaseError(deviceResult.error);
     if (!deviceResult.data) throw new ApiError(403, "inactive-device");
