@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { isValidId } from "../../src/domain/keyMaterial";
-import { ApiError, mapDatabaseError } from "./http";
+import { isValidId } from "../../src/domain/keyMaterial.js";
+import { ApiError, mapDatabaseError } from "./http.js";
 
 export interface AuthenticatedUser {
   id: string;

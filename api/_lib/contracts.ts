@@ -2,7 +2,7 @@ import {
   validateEnvelope,
   type EncryptedRecordEnvelope,
   type RecordKind,
-} from "../../src/domain/envelope";
+} from "../../src/domain/envelope.js";
 import {
   isCanonicalBase64Url,
   isPlainObject,
@@ -15,8 +15,8 @@ import {
   type DataKeyBundle,
   type PasswordWrap,
   type RecoveryWrap,
-} from "../../src/domain/keyMaterial";
-import { ApiError } from "./http";
+} from "../../src/domain/keyMaterial.js";
+import { ApiError } from "./http.js";
 
 const MAX_BIGINT = 9223372036854775807n;
 
