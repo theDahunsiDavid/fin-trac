@@ -271,9 +271,9 @@ fin-trac/
 
 ### Local-First Approach
 FinTrac prioritizes local data storage and offline functionality:
-- All user data remains on the device in IndexedDB
-- Manual legacy backup export/restore is the only way data moves out of the browser
-- No backend, account, or external service is required
+- The current UI stores all user data on the device in IndexedDB
+- Manual legacy backup export/restore is the only way data moves out of the browser for the current UI
+- The current UI requires no backend, account, or external service; the Item 4 backend/E2EE foundation exists for future sync but is not wired in
 - Privacy-by-design architecture
 
 ### Data Flow Architecture
@@ -383,7 +383,7 @@ Item 4 adds an accepted backend/E2EE foundation alongside the existing offline a
 - **E2EE**: pure Web Crypto modules under `src/services/crypto/` and shared contracts in `src/domain/keyMaterial.ts`: AES-256-GCM encrypted records, ECDH P-256 identity keys, PBKDF2 password wrap, recovery-key wrap, ECDH+HKDF owner data-key wraps, and a separate `fintrac-key-material` IndexedDB key store (never `FinTracDB`, local/session storage, or logs).
 - **Credentials**: normal operations use the publishable key + user JWT only; never use a service-role/secret key in app or API runtime. Never commit real values.
 - **Work factor**: production PBKDF2 target ~250 ms; chosen production value for this deployment is **1,750,000 iterations** (within the enforced `100,000..2,000,000` range). Each password wrap stores its exact KDF parameters, so existing wraps remain valid if the work factor is recalibrated later; the recovery key remains required if the password is lost.
-- **Limitations**: password rewrap does not rotate the identity key or data keys; losing both password and recovery key is unrecoverable by design. Device revocation is metadata/session-adjacent foundation only (does not revoke Supabase sessions or key material; a valid session can register a replacement device). Account sharing/key distribution and rotation are not implemented in Item 4. There is no backup HTTP endpoint; backup/restore is an operational procedure (see `logs/item4-platform-setup.md`).
+- **Limitations**: password rewrap does not rotate the identity key or data keys; losing both password and recovery key is unrecoverable by design. Device revocation is metadata/session-adjacent foundation only (does not revoke Supabase sessions or key material; a valid session can register a replacement device). Account-share read access exists in the RLS/RPC foundation (for fixture/test scenarios), but Item 4 has no sharing/invitation endpoints, member key distribution, or key rotation. There is no backup HTTP endpoint; backup/restore is an operational procedure (see `logs/item4-platform-setup.md`).
 - **Companion runbook**: `logs/item4-platform-setup.md` covers Supabase/Vercel setup, local startup, Auth settings, and backup operation. Local test commands are in `TESTING.md` and `tests/item4/README.md`; dev-only browser calibration/self-test pages are in `browser/README.md`.
 - **Safety**: legacy backup format, `FinTracDB` v1, production UI, `.ua`, and deploy configuration were not changed by Item 4. Do not apply the hardening migration to hosted `peeacc-dev` by resetting it; use the reviewed migration path.
 

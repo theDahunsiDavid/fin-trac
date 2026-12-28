@@ -80,7 +80,7 @@ Notes:
 - API/crypto/integration tests use `// @vitest-environment node`; jsdom remains the default for existing app tests. The global setup still loads `fake-indexeddb` for Node tests that need it.
 - Item 4 integration tests use real local Auth/PostgREST/migrations/RPCs with publishable key + user JWTs; no service-role key. `tests/item4/` creates unique synthetic users and cleans up its own temporary backup artifacts.
 - Dev-only browser checks (not part of `npm run test:run` or the production build) are documented in `browser/README.md`: PBKDF2 calibration and a real-browser IndexedDB key-store self-test.
-- Production PBKDF2 work factor selected for this deployment: **1,750,000 iterations** (target ~250 ms; bounded by `100,000..2,000,000`); each password wrap stores its exact KDF parameters, so existing wraps remain valid across future recalibration. PBKDF2 calibration and IndexedDB self-test reports are not committed; selected value/profile details live in docs/config only (no secrets).
+- Production PBKDF2 work factor selected for this deployment: **1,750,000 iterations** (target ~250 ms; bounded by `100,000..2,000,000`); each password wrap stores its exact KDF parameters, so existing wraps remain valid across future recalibration. PBKDF2 calibration and IndexedDB self-test reports are not committed; only the selected value is documented here (no secrets).
 - Hosted `peeacc-dev` migration application and hosted integration are operational handoff tasks; do not reset hosted development without explicit approval.
 
 ## Test Structure
