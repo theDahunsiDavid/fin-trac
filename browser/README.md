@@ -26,6 +26,11 @@ LAN HTTP IP, because `localhost` is a secure context for Web Crypto. Run 3 times
 device model, Chrome version, chosen iteration count, and measured latency. Re-run if the key
 wrapping code or target device/browser changes materially.
 
+Selected production work factor for this deployment: **1,750,000 iterations** (target ~250 ms,
+within `100,000..2,000,000`). Each password wrap stores its own exact KDF parameters; existing
+wraps stay valid if recalibrated later. Do not commit device-specific calibration reports or
+secrets; the raw JSON report stays outside the repo (for example `/tmp`).
+
 ## Real-browser IndexedDB key-store self-test
 
 Exercises the actual browser IndexedDB implementation (transaction chain, CryptoKey structured

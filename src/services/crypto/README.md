@@ -12,6 +12,12 @@ PBKDF2 derivation starts. Do not assume a universal work factor within the range
 calibration hook on the target browser (e.g. a Pixel-class device) and store/use the returned
 count when creating or rewrapping passwords.
 
+**Selected production work factor for this deployment: `1,750,000` iterations** (calibrated for a
+~250 ms target within the bounds; see `browser/README.md` for the calibration procedure). Each
+password wrap stores its own exact KDF metadata, so existing wraps keep using the parameters they
+were created with if the work factor is recalibrated later. Device-specific calibration reports
+and secrets are not committed.
+
 ```ts
 import { calibratePbkdf2Iterations } from "./identityWraps";
 
