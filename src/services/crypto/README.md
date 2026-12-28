@@ -1,4 +1,4 @@
-# Item 4 E2EE crypto modules
+# E2EE crypto modules
 
 Pure Web Crypto helpers (no crypto dependency) for identity keys, password/recovery wraps,
 ECDH+HKDF data-key wraps, record encryption, and the separate `fintrac-key-material` IndexedDB
@@ -34,8 +34,8 @@ password-wrap validation/creation and integration flows enforce the production b
   stored only in the separate `fintrac-key-material` IndexedDB database (never `FinTracDB`, legacy
   backup, local/session storage, or logs). The key store validates identity keys are ECDH/P-256/
   private/`deriveBits` and data keys are AES-GCM/256-bit with encrypt/decrypt usages on both store
-  and read. Item 4 keeps one identity key version per user: storing a different key version or
-  public key for the same user is rejected (`identity-key-version-conflict`).
+  and read. The key store keeps one identity key version per user: storing a different key
+  version or public key for the same user is rejected (`identity-key-version-conflict`).
 - `createIdentityKeyMaterial()`, `restoreIdentityPrivateKeyWithPassword()`,
   `restoreIdentityPrivateKeyWithRecovery()`, `createDataKeyForOwner()`, and
   `unwrapDataKeyForOwner()` clear temporary PKCS#8/raw data-key/recovery-key byte copies in
