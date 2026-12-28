@@ -228,7 +228,7 @@ On startup, FinTrac asks the browser for persistent storage (`navigator.storage.
 fin-trac/
 ├── api/                     # Native Vercel Functions (health, identity-keys, devices, bootstrap, workspaces, records) + _lib helpers
 ├── supabase/                # Backend migrations, local config, and pgTAP tests
-├── tests/item4/             # Opt-in local Supabase integration/E2E tests + README
+├── tests/item4/             # Opt-in Supabase integration/E2E tests + README
 ├── browser/                 # Dev-only calibration and real-browser key-store self-test pages
 ├── src/
 │   ├── components/          # Reusable UI components (Button, Card, Header, Modal, etc.)

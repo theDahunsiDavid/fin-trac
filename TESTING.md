@@ -105,7 +105,7 @@ Notes:
     else false
   end;
   ```
-- Hosted `peeacc-dev` migration application and hosted-development smoke are operational handoff tasks; do not reset hosted development without explicit approval.
+- Hosted `peeacc-dev` migration application and hosted-development smoke require owner access and the reviewed migration path; do not reset hosted development without explicit approval.
 
 ## Test Structure
 

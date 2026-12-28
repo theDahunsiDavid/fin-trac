@@ -76,6 +76,7 @@ skipped in normal and local integration runs.
 - `hosted-smoke.test.ts`: opt-in hosted-dev smoke via local API handlers against hosted dev Auth/
   PostgREST/RLS/RPCs (health, identity bootstrap/restore/rewrap, device register/revoke,
   workspace/account bootstrap, encrypted record append/replay/list/decrypt, direct RLS denial).
+- `hosted-config.test.ts`: unit tests for the hosted smoke env/URL/key safety guards.
 - `phase4-identity.test.ts`: identity bootstrap/rewrap, fresh store restore by password and
   recovery key, bootstrap metadata, device registration/revocation semantics (metadata/
   session-adjacent limitation).
