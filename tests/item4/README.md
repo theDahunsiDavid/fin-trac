@@ -53,7 +53,9 @@ export ITEM4_HOSTED_PROJECT_REF="<peeacc-dev-project-ref>"
 export SUPABASE_URL="https://${ITEM4_HOSTED_PROJECT_REF}.supabase.co"
 export SUPABASE_PUBLISHABLE_KEY="sb_publishable_..."
 export ITEM4_HOSTED_EMAIL="<fresh synthetic confirmed user email>"
-read -r -s -p "Synthetic user password: " ITEM4_HOSTED_PASSWORD; echo
+printf "Synthetic user password: "
+read -rs ITEM4_HOSTED_PASSWORD
+echo
 export ITEM4_HOSTED_PASSWORD
 
 ITEM4_HOSTED_DEV=1 npx vitest run tests/item4/hosted-smoke.test.ts
