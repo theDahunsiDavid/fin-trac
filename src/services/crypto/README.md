@@ -15,8 +15,8 @@ count when creating or rewrapping passwords.
 **Selected production work factor for this deployment: `1,750,000` iterations** (calibrated for a
 ~250 ms target within the bounds; see `browser/README.md` for the calibration procedure). Each
 password wrap stores its own exact KDF metadata, so existing wraps keep using the parameters they
-were created with if the work factor is recalibrated later. Device-specific calibration reports
-and secrets are not committed.
+were created with across recalibration as long as their stored iteration counts are within
+`100,000..2,000,000`. Device-specific calibration reports and secrets are not committed.
 
 ```ts
 import { calibratePbkdf2Iterations } from "./identityWraps";
@@ -40,8 +40,10 @@ password-wrap validation/creation and integration flows enforce the production b
   `restoreIdentityPrivateKeyWithRecovery()`, `createDataKeyForOwner()`, and
   `unwrapDataKeyForOwner()` clear temporary PKCS#8/raw data-key/recovery-key byte copies in
   `finally` blocks. Lower-level raw-byte helpers (`unwrapIdentityKeyPkcs8With*`,
-  `generateDataKeyRaw()`, `wrapDataKeyForOwner()`) return sensitive bytes and require the caller
-  to zeroize them; prefer the combined helpers in normal flows.
+  `generateDataKeyRaw()`) return sensitive raw bytes and require the caller to zeroize them;
+  `wrapDataKeyForOwner()` returns a ciphertext wrap object, not raw key bytes, but consumes
+  caller-supplied raw data-key bytes that the caller must still zeroize. Prefer the combined
+  helpers (for example `createDataKeyForOwner()`) in normal flows.
 - Zeroization is best-effort: JavaScript GC and engine copying prevent hard memory-erasure
   guarantees.
 - Loss of both the password and the recovery key is unrecoverable by design.

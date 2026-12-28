@@ -6,6 +6,10 @@ plus synthetic user JWTs.
 
 ## Prerequisites
 
+- Docker running for the local Supabase stack.
+- PostgreSQL client tools `psql` and `pg_dump` installed and on `PATH` (share/revocation fixtures
+  and the backup drill invoke them directly).
+
 ```bash
 npx supabase start
 npx supabase db reset

@@ -26,10 +26,16 @@ LAN HTTP IP, because `localhost` is a secure context for Web Crypto. Run 3 times
 device model, Chrome version, chosen iteration count, and measured latency. Re-run if the key
 wrapping code or target device/browser changes materially.
 
+**Stop the calibration collector process after the run** (for example Ctrl-C), and remove the
+temporary `/tmp/pixel-calibration-result.json` report if it is no longer needed. Do not commit
+device-specific calibration reports or secrets; the raw JSON report stays outside the repo (for
+example `/tmp`).
+
 Selected production work factor for this deployment: **1,750,000 iterations** (target ~250 ms,
 within `100,000..2,000,000`). Each password wrap stores its own exact KDF parameters; existing
-wraps stay valid if recalibrated later. Do not commit device-specific calibration reports or
-secrets; the raw JSON report stays outside the repo (for example `/tmp`).
+wraps keep their original parameters across recalibration as long as their stored iteration
+counts are within `100,000..2,000,000`. Device-specific calibration reports or secrets must not be
+committed.
 
 ## Real-browser IndexedDB key-store self-test
 
@@ -46,5 +52,7 @@ npm run dev
 
 The page automatically replaces itself with `?phase=verify` after phase 1. It finishes with
 `document.title === "KEYSTORE_SELFTEST_PASS"` (or `KEYSTORE_SELFTEST_FAIL`) and exposes
-`window.__keyStoreSelfTestResult` plus console output for evidence. Re-run the check if the
-key-store implementation or browser version changes materially.
+`window.__keyStoreSelfTestResult` plus console output for evidence. **Run this check in a
+disposable development browser profile** (or clear site data for the origin afterward), because it
+exercises real IndexedDB key material and cleanup; do not reuse a primary personal profile. Re-run
+the check if the key-store implementation or browser version changes materially.
