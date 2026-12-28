@@ -1,8 +1,8 @@
 # Item 4 local integration / E2E tests
 
-These tests are opt-in and **local-Supabase only**. The harness refuses non-local URLs and never
-uses a service-role/secret key; API handlers and direct table calls use the local publishable key
-plus synthetic user JWTs.
+These tests are opt-in. The local harness refuses non-local URLs; the separate hosted-dev smoke
+harness is also gated and refuses non-dev/non-HTTPS URLs. Neither uses a service-role/secret key:
+API handlers and direct table calls use a publishable key plus synthetic user JWTs.
 
 ## Prerequisites
 
@@ -39,8 +39,41 @@ Without `ITEM4_LOCAL_SUPABASE=1`, these files are skipped so the normal unit sui
 and green. The backup drill writes its dump to a temporary directory outside the repo and removes
 it afterward.
 
+## Hosted-development smoke (publishable key + synthetic JWT only)
+
+After the hardening migration is applied to hosted **`peeacc-dev`** (and preflight counts are
+zero), create a **fresh synthetic confirmed user** in the hosted dev dashboard for each smoke run
+(Authentication → Users → Add user, synthetic email, auto-confirm, synthetic password). The smoke
+bootstraps a one-time identity for that user, so a user that already has an identity row cannot be
+reused.
+
+```bash
+cd /home/dre/Documents/fin-trac
+export ITEM4_HOSTED_PROJECT_REF="<peeacc-dev-project-ref>"
+export SUPABASE_URL="https://${ITEM4_HOSTED_PROJECT_REF}.supabase.co"
+export SUPABASE_PUBLISHABLE_KEY="sb_publishable_..."
+export ITEM4_HOSTED_EMAIL="<fresh synthetic confirmed user email>"
+read -r -s -p "Synthetic user password: " ITEM4_HOSTED_PASSWORD; echo
+export ITEM4_HOSTED_PASSWORD
+
+ITEM4_HOSTED_DEV=1 npx vitest run tests/item4/hosted-smoke.test.ts
+
+unset ITEM4_HOSTED_PASSWORD ITEM4_HOSTED_EMAIL SUPABASE_URL SUPABASE_PUBLISHABLE_KEY ITEM4_HOSTED_PROJECT_REF
+```
+
+The smoke invokes the repo's native API handlers in Node against the hosted dev Supabase URL
+(real hosted Auth, PostgREST, RLS, and RPCs; no Vercel deployment needed, no `psql`, no share DB
+fixtures). It creates synthetic identity/device/workspace/account/key/record rows in hosted dev;
+no cleanup endpoint exists, so delete synthetic rows/users via the dashboard if desired. It
+refuses non-HTTPS URLs, hosts other than `https://<ITEM4_HOSTED_PROJECT_REF>.supabase.co`, and
+non-`sb_publishable_` keys. Never point it at production. Without `ITEM4_HOSTED_DEV=1` it is
+skipped in normal and local integration runs.
+
 ## Coverage
 
+- `hosted-smoke.test.ts`: opt-in hosted-dev smoke via local API handlers against hosted dev Auth/
+  PostgREST/RLS/RPCs (health, identity bootstrap/restore/rewrap, device register/revoke,
+  workspace/account bootstrap, encrypted record append/replay/list/decrypt, direct RLS denial).
 - `phase4-identity.test.ts`: identity bootstrap/rewrap, fresh store restore by password and
   recovery key, bootstrap metadata, device registration/revocation semantics (metadata/
   session-adjacent limitation).

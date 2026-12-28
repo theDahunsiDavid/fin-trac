@@ -3,10 +3,17 @@ import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 export const ITEM4_ENABLED = process.env.ITEM4_LOCAL_SUPABASE === "1";
+export const ITEM4_HOSTED_DEV_ENABLED = process.env.ITEM4_HOSTED_DEV === "1";
 
 export interface LocalConfig {
   url: string;
   publishableKey: string;
+}
+
+export interface HostedDevConfig extends LocalConfig {
+  projectRef: string;
+  email: string;
+  password: string;
 }
 
 export interface SyntheticUser {
@@ -42,6 +49,62 @@ export function getLocalConfig(): LocalConfig {
     throw new Error("Item 4 integration tests require a publishable key only.");
   }
   return { url, publishableKey };
+}
+
+export function getHostedDevConfig(): HostedDevConfig {
+  if (process.env.ITEM4_HOSTED_DEV !== "1") {
+    throw new Error("Hosted-dev smoke tests require ITEM4_HOSTED_DEV=1.");
+  }
+  const projectRef = process.env.ITEM4_HOSTED_PROJECT_REF;
+  if (!projectRef || !/^[a-z0-9]{10,40}$/.test(projectRef)) {
+    throw new Error(
+      "Set ITEM4_HOSTED_PROJECT_REF to the hosted development project ref (do not use production).",
+    );
+  }
+  const url = process.env.SUPABASE_URL;
+  const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !publishableKey) {
+    throw new Error("Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY for hosted development.");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error("SUPABASE_URL must be a valid URL.");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("Hosted-dev smoke requires an HTTPS Supabase URL.");
+  }
+  if (parsed.hostname !== `${projectRef}.supabase.co`) {
+    throw new Error(
+      "SUPABASE_URL must match https://<ITEM4_HOSTED_PROJECT_REF>.supabase.co; refusing other hosts.",
+    );
+  }
+  if (!publishableKey.startsWith("sb_publishable_") || publishableKey.includes("secret") || publishableKey.includes("service_role")) {
+    throw new Error("Hosted-dev smoke requires a publishable key only (sb_publishable_...).");
+  }
+  const email = process.env.ITEM4_HOSTED_EMAIL;
+  const password = process.env.ITEM4_HOSTED_PASSWORD;
+  if (!email || !password) {
+    throw new Error(
+      "Set ITEM4_HOSTED_EMAIL and ITEM4_HOSTED_PASSWORD for a confirmed synthetic hosted-dev user.",
+    );
+  }
+  return {
+    url: parsed.origin,
+    publishableKey,
+    projectRef,
+    email,
+    password,
+  };
+}
+
+export function configureHostedApiEnvironment(config: HostedDevConfig): void {
+  process.env.SUPABASE_URL = config.url;
+  process.env.SUPABASE_PUBLISHABLE_KEY = config.publishableKey;
+  // Decoys: API code must never consult these.
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "decoy-service-role-key-not-used";
+  process.env.SUPABASE_SECRET_KEY = "decoy-secret-key-not-used";
 }
 
 export function configureApiEnvironment(): LocalConfig {
