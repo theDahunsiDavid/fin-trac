@@ -344,7 +344,7 @@ export function validateDataKeyBundle(value: unknown): DomainResult<DataKeyBundl
     addFieldIssue(issues, "invalid-key-version", `${path}.keyVersion`, "Key version must be a positive int32.");
   }
   const wrapResult = validateDataKeyWrap(value.wrap);
-  if (!wrapResult.ok) {
+  if (wrapResult.ok === false) {
     issues.push(...wrapResult.issues);
   }
   if (issues.length > 0) return { ok: false, issues: sortIssues(issues) };

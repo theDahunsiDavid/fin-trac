@@ -495,6 +495,6 @@ export function serializeEnvelope(
   envelope: EncryptedRecordEnvelope,
 ): DomainResult<string> {
   const valid = validateEnvelope(envelope);
-  if (!valid.ok) return valid;
+  if (valid.ok === false) return valid;
   return { ok: true, value: JSON.stringify(valid.value) };
 }
