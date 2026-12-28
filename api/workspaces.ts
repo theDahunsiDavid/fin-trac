@@ -1,12 +1,12 @@
-import { authenticate, requireActiveDeviceId } from "./_lib/auth";
-import { validateWorkspaceCreateBody } from "./_lib/contracts";
+import { authenticate, requireActiveDeviceId } from "./_lib/auth.js";
+import { validateWorkspaceCreateBody } from "./_lib/contracts.js";
 import {
   okJson,
   readJsonBody,
   requireMethod,
   throwIfDatabaseError,
   toErrorResponse,
-} from "./_lib/http";
+} from "./_lib/http.js";
 
 interface WorkspaceRpcResult {
   workspaceId?: string;

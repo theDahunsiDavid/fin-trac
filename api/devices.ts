@@ -1,12 +1,12 @@
-import { authenticate, requireActiveDeviceId } from "./_lib/auth";
-import { validateDeviceDeleteQuery, validateDeviceRegisterBody } from "./_lib/contracts";
+import { authenticate, requireActiveDeviceId } from "./_lib/auth.js";
+import { validateDeviceDeleteQuery, validateDeviceRegisterBody } from "./_lib/contracts.js";
 import {
   okJson,
   readJsonBody,
   requireMethod,
   throwIfDatabaseError,
   toErrorResponse,
-} from "./_lib/http";
+} from "./_lib/http.js";
 
 interface RevokeRpcResult {
   deviceId?: string;

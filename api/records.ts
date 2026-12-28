@@ -1,9 +1,9 @@
-import { validateEnvelope, type EncryptedRecordEnvelope } from "../src/domain/envelope";
-import { authenticate, requireActiveDeviceId } from "./_lib/auth";
+import { validateEnvelope, type EncryptedRecordEnvelope } from "../src/domain/envelope.js";
+import { authenticate, requireActiveDeviceId } from "./_lib/auth.js";
 import {
   validateListRecordsQuery,
   validateRecordCreateBody,
-} from "./_lib/contracts";
+} from "./_lib/contracts.js";
 import {
   ApiError,
   okJson,
@@ -11,7 +11,7 @@ import {
   requireMethod,
   throwIfDatabaseError,
   toErrorResponse,
-} from "./_lib/http";
+} from "./_lib/http.js";
 
 interface AppendRow {
   record_id?: string;

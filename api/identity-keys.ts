@@ -1,8 +1,8 @@
-import { authenticate, requireActiveDeviceId } from "./_lib/auth";
+import { authenticate, requireActiveDeviceId } from "./_lib/auth.js";
 import {
   validateIdentityCreateBody,
   validateIdentityRewrapBody,
-} from "./_lib/contracts";
+} from "./_lib/contracts.js";
 import {
   ApiError,
   okJson,
@@ -10,7 +10,7 @@ import {
   requireMethod,
   throwIfDatabaseError,
   toErrorResponse,
-} from "./_lib/http";
+} from "./_lib/http.js";
 
 interface IdentityKeyRow {
   identity_public_key: string;

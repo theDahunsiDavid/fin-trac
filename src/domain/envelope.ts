@@ -1,5 +1,5 @@
-import { isPositiveInt32, isValidId } from "./keyMaterial";
-import { makeIssue, sortIssues, type DomainIssue, type DomainResult } from "./result";
+import { isPositiveInt32, isValidId } from "./keyMaterial.js";
+import { makeIssue, sortIssues, type DomainIssue, type DomainResult } from "./result.js";
 
 export type KeyScope = "workspace" | "account";
 

@@ -1,4 +1,4 @@
-import { makeIssue, sortIssues, type DomainIssue, type DomainResult } from "./result";
+import { makeIssue, sortIssues, type DomainIssue, type DomainResult } from "./result.js";
 
 export const WRAP_VERSION = 1 as const;
 
