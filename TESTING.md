@@ -37,6 +37,76 @@ npm run test:coverage
 node scripts/run-tests.js --coverage --verbose
 ```
 
+## Item 4 Backend & E2EE Tests
+
+Item 4 adds an opt-in local Supabase integration/E2E suite under `tests/item4/` and shared API/crypto unit tests alongside the existing offline app tests. The existing production UI/`FinTracDB`/legacy backup tests are unchanged.
+
+### Local prerequisites
+
+Node 20+ is required. Start the local Supabase stack, reset to fresh migrations, and export only non-secret publishable-key values (never echo secrets; never use a service-role/secret key for normal operations):
+
+```bash
+npx supabase start
+npx supabase db reset
+export SUPABASE_URL="$(npx supabase status -o env | sed -n 's/^API_URL=//p' | tr -d '"')"
+export SUPABASE_PUBLISHABLE_KEY="$(npx supabase status -o env | sed -n 's/^PUBLISHABLE_KEY=//p' | tr -d '"')"
+```
+
+### Commands
+
+```bash
+# SQL/RLS/RPC tests (pgTAP)
+npx supabase db reset
+npx supabase test db
+
+# Focused Node unit tests: API boundary, contracts, crypto/key store
+npx vitest run api/_lib src/services/crypto src/domain/keyMaterial.test.ts src/domain/envelope.test.ts
+
+# Real local Supabase integration/E2E (synthetic users/data only; refuses non-local URLs)
+ITEM4_LOCAL_SUPABASE=1 npx vitest run tests/item4
+
+# Destructive local backup/restore drill (local synthetic DB only; run separately)
+ITEM4_LOCAL_SUPABASE=1 ITEM4_BACKUP_DRILL=1 npx vitest run tests/item4/backup-drill.test.ts
+
+# Standard offline unit suite (integration files skip unless gated above)
+npm run test:run
+npx tsc -b --pretty false
+npm run lint
+npm run build
+```
+
+Notes:
+- Local prerequisites for Item 4 integration/backup checks: Docker (local Supabase stack), plus `psql` and `pg_dump` installed and on `PATH` (the tests invoke them directly for share/revocation fixtures and the backup drill). See `tests/item4/README.md`.
+- Do **not** run the backup drill concurrently with other integration files/tests; it dumps/resets the local database (synthetic only) and artifacts stay outside git. See `tests/item4/README.md`.
+- API/crypto/integration tests use `// @vitest-environment node`; jsdom remains the default for existing app tests. The global setup still loads `fake-indexeddb` for Node tests that need it.
+- Item 4 integration tests use real local Auth/PostgREST/migrations/RPCs with publishable key + user JWTs; no service-role key. `tests/item4/` creates unique synthetic users and cleans up its own temporary backup artifacts.
+- Dev-only browser checks (not part of `npm run test:run` or the production build) are documented in `browser/README.md`: PBKDF2 calibration and a real-browser IndexedDB key-store self-test.
+- Hosted-development smoke (opt-in after hosted migration/preflight): `ITEM4_HOSTED_DEV=1 npx vitest run tests/item4/hosted-smoke.test.ts` with hosted dev `SUPABASE_URL`/`SUPABASE_PUBLISHABLE_KEY`, `ITEM4_HOSTED_PROJECT_REF`, and a fresh confirmed synthetic user via `ITEM4_HOSTED_EMAIL`/`ITEM4_HOSTED_PASSWORD`. Uses only publishable key + synthetic JWT, no service key/`psql`; see `tests/item4/README.md` for the exact command and safety guards.
+- Production PBKDF2 work factor selected for this deployment: **1,750,000 iterations** (target ~250 ms; bounded by `100,000..2,000,000`); each password wrap stores its exact KDF parameters, so existing wraps keep their original parameters across recalibration as long as their stored iteration counts are within `100,000..2,000,000`. PBKDF2 calibration and IndexedDB self-test reports are not committed; only the selected value is documented here (no secrets).
+- Hosted `peeacc-dev` preflight before applying `20261226013000_item4_hardening.sql` (both counts must be `0`; resolve offenders rather than forcing the migration, and do not reset hosted development without explicit approval):
+
+  ```sql
+  select count(*) as unsupported_records
+  from public.encrypted_records
+  where schema_version <> 1;
+
+  select count(*) as invalid_wraps
+  from public.user_identity_keys
+  where case
+    when jsonb_typeof(password_wrap->'kdf'->'iterations')
+         is distinct from 'number'
+      then true
+    when (password_wrap->'kdf'->>'iterations')
+         !~ '^[1-9][0-9]*$'
+      then true
+    when (password_wrap->'kdf'->>'iterations')::numeric
+         not between 100000 and 2000000
+      then true
+    else false
+  end;
+  ```
+- Hosted `peeacc-dev` migration application and hosted-development smoke are operational handoff tasks; do not reset hosted development without explicit approval.
+
 ## Test Structure
 
 ### Directory Organization

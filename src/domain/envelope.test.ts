@@ -76,17 +76,25 @@ describe("encrypted record envelope contracts", () => {
     }
   });
 
-  it("accepts an optional other route when scope requirements are met", () => {
+  it("rejects dual workspace/account routes", () => {
     const withBoth = {
       ...workspaceEnvelope(),
       accountId: "acct-1",
     };
-    expect(validateEnvelope(withBoth).ok).toBe(true);
+    const workspaceResult = validateEnvelope(withBoth);
+    expect(workspaceResult.ok).toBe(false);
+    if (!workspaceResult.ok) {
+      expect(workspaceResult.issues.some((issue) => issue.code === "scope-routing-mismatch")).toBe(true);
+    }
     const accountWithWorkspace = {
       ...accountEnvelope(),
       workspaceId: "ws-1",
     };
-    expect(validateEnvelope(accountWithWorkspace).ok).toBe(true);
+    const accountResult = validateEnvelope(accountWithWorkspace);
+    expect(accountResult.ok).toBe(false);
+    if (!accountResult.ok) {
+      expect(accountResult.issues.some((issue) => issue.code === "scope-routing-mismatch")).toBe(true);
+    }
   });
 
   it("rejects unknown fields and plaintext finance fields at every metadata level", () => {
@@ -176,8 +184,15 @@ describe("encrypted record envelope contracts", () => {
     expect(validateEnvelope({ ...base, envelopeVersion: 2 }).ok).toBe(false);
     expect(validateEnvelope({ ...base, schemaVersion: 0 }).ok).toBe(false);
     expect(validateEnvelope({ ...base, schemaVersion: 1.5 }).ok).toBe(false);
+    expect(validateEnvelope({ ...base, schemaVersion: 2 }).ok).toBe(false);
+    expect(validateEnvelope({ ...base, schemaVersion: 2147483648 }).ok).toBe(false);
     expect(validateEnvelope({ ...base, recordKind: "unknown-kind" }).ok).toBe(false);
     expect(validateEnvelope({ ...base, recordId: "" }).ok).toBe(false);
+    expect(validateEnvelope({ ...base, recordId: "   " }).ok).toBe(false);
+    expect(validateEnvelope({ ...base, recordId: "r".repeat(128) }).ok).toBe(true);
+    expect(validateEnvelope({ ...base, recordId: "r".repeat(129) }).ok).toBe(false);
+    expect(validateEnvelope({ ...base, workspaceId: "w".repeat(128) }).ok).toBe(true);
+    expect(validateEnvelope({ ...base, workspaceId: "w".repeat(129) }).ok).toBe(false);
 
     const crypto = base.crypto as Record<string, unknown>;
     for (const field of ["algorithmId", "keyVersion", "nonce", "ciphertext", "authTag"] as const) {
@@ -189,6 +204,9 @@ describe("encrypted record envelope contracts", () => {
     }
     expect(
       validateEnvelope({ ...base, crypto: { ...crypto, keyVersion: 0 } }).ok,
+    ).toBe(false);
+    expect(
+      validateEnvelope({ ...base, crypto: { ...crypto, keyVersion: 2147483648 } }).ok,
     ).toBe(false);
     expect(
       validateEnvelope({ ...base, crypto: { ...crypto, ciphertext: "   " } }).ok,
@@ -227,6 +245,15 @@ describe("encrypted record envelope contracts", () => {
 
     expect(
       validateEnvelope({ ...base, sync: { mutationId: "mut-1", localRevision: 0 } }).ok,
+    ).toBe(false);
+    expect(
+      validateEnvelope({ ...base, sync: { mutationId: "mut-1", localRevision: 2147483648 } }).ok,
+    ).toBe(false);
+    expect(
+      validateEnvelope({ ...base, sync: { mutationId: "   ", localRevision: 1 } }).ok,
+    ).toBe(false);
+    expect(
+      validateEnvelope({ ...base, sync: { mutationId: "m".repeat(129), localRevision: 1 } }).ok,
     ).toBe(false);
     expect(
       validateEnvelope({
@@ -270,6 +297,17 @@ describe("encrypted record envelope contracts", () => {
           recordId: "rec-1",
           serverRevision: 99,
           serverCursor: "",
+        },
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateEnvelope({
+        ...base,
+        ack: {
+          mutationId: "mut-1",
+          recordId: "rec-1",
+          serverRevision: 2147483648,
+          serverCursor: "cursor-abc",
         },
       }).ok,
     ).toBe(false);

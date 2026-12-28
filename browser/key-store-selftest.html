@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FinTrac key-store self-test</title>
+  </head>
+  <body style="font-family: monospace; padding: 1rem; white-space: pre-wrap;">
+    <h1>FinTrac key-store self-test</h1>
+    <pre id="out">Running key-store self-test...</pre>
+    <script type="module">
+      import { encodeBase64Url } from "/src/services/crypto/base64url.ts";
+      import {
+        generateDataKeyRaw,
+        importDataKey,
+        unwrapDataKeyForOwner,
+        wrapDataKeyForOwner,
+      } from "/src/services/crypto/dataKeyWrap.ts";
+      import { CryptoOperationError } from "/src/services/crypto/errors.ts";
+      import {
+        encodeIdentityPublicKey,
+        exportIdentityPrivateKeyPkcs8,
+        exportIdentityPublicKeyRaw,
+        generateIdentityKeyPair,
+        importIdentityPrivateKeyPkcs8,
+        importIdentityPublicKey,
+      } from "/src/services/crypto/identityKey.ts";
+      import {
+        DATA_KEY_STORE,
+        IDENTITY_KEY_STORE,
+        KEY_STORE_DB_NAME,
+        clearKeyStore,
+        getDataKey,
+        getIdentityKey,
+        storeDataKey,
+        storeIdentityKey,
+      } from "/src/services/crypto/keyStore.ts";
+      import {
+        decryptRecordPayload,
+        encryptRecordPayload,
+      } from "/src/services/crypto/recordCrypto.ts";
+
+      const output = document.querySelector("#out");
+      const USER_ID = "11111111-1111-1111-1111-111111111111";
+      const DATA_KEY_ID = "key-browser-selftest";
+      const ROUTE_ID = "ws-browser-selftest";
+      const KEY_VERSION = 1;
+      const checks = [];
+
+      function assert(condition, code, message) {
+        if (!condition) throw new Error(`${code}: ${message}`);
+        checks.push(message);
+      }
+
+      function storageSnapshot(storage) {
+        if (!storage) return { present: false, entries: [] };
+        const entries = [];
+        for (let index = 0; index < storage.length; index += 1) {
+          const key = storage.key(index);
+          entries.push([key, key === null ? null : storage.getItem(key)]);
+        }
+        return { present: true, entries };
+      }
+
+      async function assertStorageUnchanged(beforeLocal, beforeSession, phase) {
+        const afterLocal = storageSnapshot(window.localStorage);
+        const afterSession = storageSnapshot(window.sessionStorage);
+        assert(
+          JSON.stringify(beforeLocal) === JSON.stringify(afterLocal),
+          "storage-local-unchanged",
+          `${phase}: localStorage unchanged`,
+        );
+        assert(
+          JSON.stringify(beforeSession) === JSON.stringify(afterSession),
+          "storage-session-unchanged",
+          `${phase}: sessionStorage unchanged`,
+        );
+      }
+
+      async function inspectDatabases() {
+        if (typeof indexedDB.databases !== "function") return null;
+        const databases = await indexedDB.databases();
+        return databases.map((database) => database.name).filter(Boolean);
+      }
+
+      async function writeRawRecord(storeName, value) {
+        const db = await new Promise((resolve, reject) => {
+          const request = indexedDB.open(KEY_STORE_DB_NAME, 1);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        try {
+          await new Promise((resolve, reject) => {
+            const transaction = db.transaction(storeName, "readwrite");
+            transaction.oncomplete = () => resolve();
+            transaction.onerror = () => reject(transaction.error);
+            transaction.objectStore(storeName).put(value);
+          });
+        } finally {
+          db.close();
+        }
+      }
+
+      async function readStoreRecords(storeName) {
+        const db = await new Promise((resolve, reject) => {
+          const request = indexedDB.open(KEY_STORE_DB_NAME, 1);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        try {
+          return await new Promise((resolve, reject) => {
+            const transaction = db.transaction(storeName, "readonly");
+            const request = transaction.objectStore(storeName).getAll();
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+        } finally {
+          db.close();
+        }
+      }
+
+      async function phase1() {
+        const beforeLocal = storageSnapshot(window.localStorage);
+        const beforeSession = storageSnapshot(window.sessionStorage);
+        const beforeDatabases = await inspectDatabases();
+        await clearKeyStore();
+
+        const pair = await generateIdentityKeyPair();
+        const pkcs8 = await exportIdentityPrivateKeyPkcs8(pair.privateKey);
+        const publicKey = encodeIdentityPublicKey(await exportIdentityPublicKeyRaw(pair.publicKey));
+        const privateKey = await importIdentityPrivateKeyPkcs8(pkcs8);
+        await storeIdentityKey({ userId: USER_ID, publicKey, keyVersion: KEY_VERSION, privateKey });
+        const stored = await getIdentityKey(USER_ID);
+        assert(Boolean(stored), "identity-stored", "identity key stored and read back");
+        assert(stored.privateKey.extractable === false, "identity-nonextractable", "stored identity key is nonextractable");
+        assert(
+          stored.privateKey.algorithm.name === "ECDH" && stored.privateKey.algorithm.namedCurve === "P-256",
+          "identity-algorithm",
+          "stored identity key is ECDH P-256",
+        );
+        assert(stored.privateKey.usages.includes("deriveBits"), "identity-usages", "stored identity key has deriveBits usage");
+        assert(stored.publicKey === publicKey, "identity-public-key", "stored public key matches");
+
+        // Same-version overwrite is allowed; a different key version/public key conflicts.
+        await storeIdentityKey({ userId: USER_ID, publicKey, keyVersion: KEY_VERSION, privateKey });
+        const secondPair = await generateIdentityKeyPair();
+        const secondPublicKey = encodeIdentityPublicKey(await exportIdentityPublicKeyRaw(secondPair.publicKey));
+        const secondPrivateKey = await importIdentityPrivateKeyPkcs8(
+          await exportIdentityPrivateKeyPkcs8(secondPair.privateKey),
+        );
+        let conflict = false;
+        try {
+          await storeIdentityKey({
+            userId: USER_ID,
+            publicKey: secondPublicKey,
+            keyVersion: 2,
+            privateKey: secondPrivateKey,
+          });
+        } catch (error) {
+          conflict = error instanceof CryptoOperationError && error.code === "identity-key-version-conflict";
+        }
+        assert(conflict, "identity-version-conflict", "single-version conflict rejects with normalized error");
+        const retained = await getIdentityKey(USER_ID);
+        assert(
+          retained.publicKey === publicKey && retained.keyVersion === KEY_VERSION,
+          "identity-conflict-retained",
+          "conflicting store did not overwrite retained identity",
+        );
+
+        const rawDataKey = generateDataKeyRaw();
+        const rawDataKeyEncoded = encodeBase64Url(rawDataKey);
+        const binding = {
+          recipientUserId: USER_ID,
+          dataKeyId: DATA_KEY_ID,
+          keyVersion: KEY_VERSION,
+          scope: "workspace",
+          routeId: ROUTE_ID,
+        };
+        const wrap = await wrapDataKeyForOwner(rawDataKey, {
+          ...binding,
+          ownerPublicKey: publicKey,
+        });
+        const dataKey = await importDataKey(rawDataKey);
+        rawDataKey.fill(0);
+        const unwrapped = await unwrapDataKeyForOwner(wrap, retained.privateKey, binding);
+        await storeDataKey({
+          scope: "workspace",
+          routeId: ROUTE_ID,
+          dataKeyId: DATA_KEY_ID,
+          keyVersion: KEY_VERSION,
+          key: unwrapped,
+        });
+        const retrieved = await getDataKey("workspace", ROUTE_ID, DATA_KEY_ID, KEY_VERSION);
+        assert(Boolean(retrieved), "data-key-stored", "data key stored and read back");
+        assert(retrieved.key.extractable === false, "data-key-nonextractable", "stored data key is nonextractable");
+        assert(
+          retrieved.key.algorithm.name === "AES-GCM" && retrieved.key.algorithm.length === 256,
+          "data-key-algorithm",
+          "stored data key is AES-GCM 256-bit",
+        );
+        assert(
+          retrieved.key.usages.includes("encrypt") && retrieved.key.usages.includes("decrypt"),
+          "data-key-usages",
+          "stored data key has encrypt/decrypt usages",
+        );
+        // Ensure the key is usable in this browser.
+        const metadata = {
+          envelopeVersion: 1,
+          schemaVersion: 1,
+          recordKind: "workspace",
+          recordId: "rec-browser-selftest",
+          keyScope: "workspace",
+          workspaceId: ROUTE_ID,
+          keyVersion: KEY_VERSION,
+        };
+        const payload = await encryptRecordPayload(
+          dataKey,
+          metadata,
+          new TextEncoder().encode("browser key-store phase 1"),
+        );
+        const decrypted = await decryptRecordPayload(dataKey, {
+          envelopeVersion: metadata.envelopeVersion,
+          schemaVersion: metadata.schemaVersion,
+          recordKind: metadata.recordKind,
+          recordId: metadata.recordId,
+          workspaceId: metadata.workspaceId,
+          keyScope: metadata.keyScope,
+          crypto: payload,
+          sync: { mutationId: "mut-browser-selftest", localRevision: 1 },
+        });
+        assert(
+          new TextDecoder().decode(decrypted) === "browser key-store phase 1",
+          "data-key-roundtrip",
+          "data key encrypts/decrypts before reload",
+        );
+
+        // Read raw stored records and check invariants/values.
+        const identityRecords = await readStoreRecords(IDENTITY_KEY_STORE);
+        const dataRecords = await readStoreRecords(DATA_KEY_STORE);
+        assert(identityRecords.length === 1, "identity-record-count", "one identity record stored");
+        assert(dataRecords.length === 1, "data-record-count", "one data record stored");
+        assert(identityRecords[0].privateKey instanceof CryptoKey, "identity-record-key", "identity record stores CryptoKey");
+        assert(dataRecords[0].key instanceof CryptoKey, "data-record-key", "data record stores CryptoKey");
+        const rawIdentity = identityRecords[0];
+        const rawData = dataRecords[0];
+        assert(
+          Object.keys(rawIdentity).sort().join(",") === "keyVersion,privateKey,publicKey,userId",
+          "identity-record-fields",
+          "identity record only has allowed metadata fields",
+        );
+        assert(
+          Object.keys(rawData).sort().join(",") === "dataKeyId,key,keyVersion,routeId,scope",
+          "data-record-fields",
+          "data record only has allowed metadata fields",
+        );
+        const serializedValues = JSON.stringify([
+          rawIdentity.userId,
+          rawIdentity.publicKey,
+          rawData.scope,
+          rawData.routeId,
+          rawData.dataKeyId,
+        ]);
+        assert(!serializedValues.includes(encodeBase64Url(pkcs8)), "no-pkcs8-secret", "no PKCS#8 bytes in stored values");
+        assert(
+          !serializedValues.includes(rawDataKeyEncoded),
+          "no-data-key-secret",
+          "no raw data-key bytes in stored values",
+        );
+
+        // Verify malformed stored records normalize to CryptoOperationError.
+        await writeRawRecord(DATA_KEY_STORE, {
+          scope: "workspace",
+          routeId: "ws-corrupt",
+          dataKeyId: "key-corrupt",
+          keyVersion: 1,
+          key: { type: "secret", extractable: false },
+        });
+        let malformedNormalized = false;
+        try {
+          await getDataKey("workspace", "ws-corrupt", "key-corrupt", 1);
+        } catch (error) {
+          malformedNormalized = error instanceof CryptoOperationError && error.code === "invalid-key-material";
+        }
+        assert(malformedNormalized, "malformed-normalized", "malformed stored record rejects with CryptoOperationError");
+
+        const databases = await inspectDatabases();
+        if (databases !== null) {
+          assert(databases.includes(KEY_STORE_DB_NAME), "database-present", "fintrac-key-material database present");
+          const unrelatedBefore = (beforeDatabases ?? [])
+            .filter((name) => name !== KEY_STORE_DB_NAME)
+            .sort();
+          const unrelatedAfter = databases
+            .filter((name) => name !== KEY_STORE_DB_NAME)
+            .sort();
+          assert(
+            JSON.stringify(unrelatedBefore) === JSON.stringify(unrelatedAfter),
+            "unrelated-databases-unchanged",
+            "unrelated IndexedDB databases (including any pre-existing FinTracDB) unchanged",
+          );
+          if (!(beforeDatabases ?? []).includes("FinTracDB")) {
+            assert(!databases.includes("FinTracDB"), "no-legacy-db", "FinTracDB was not created");
+          }
+        }
+        await assertStorageUnchanged(beforeLocal, beforeSession, "phase1");
+
+        window.__keyStoreSelfTestPhase1 = { ok: true, checks };
+        output.textContent = JSON.stringify({ status: "phase1 complete; reloading to verify persistence", checks }, null, 2);
+        // Same origin, new document: real IndexedDB persistence and fresh key-store connection.
+        location.replace(`${location.pathname}?phase=verify`);
+      }
+
+      async function phase2() {
+        const beforeLocal = storageSnapshot(window.localStorage);
+        const beforeSession = storageSnapshot(window.sessionStorage);
+        const identity = await getIdentityKey(USER_ID);
+        assert(Boolean(identity), "reload-identity-present", "identity key persisted across page reload");
+        assert(identity.privateKey.extractable === false, "reload-identity-nonextractable", "reloaded identity key remains nonextractable");
+        assert(
+          identity.privateKey.algorithm.name === "ECDH" && identity.privateKey.algorithm.namedCurve === "P-256",
+          "reload-identity-algorithm",
+          "reloaded identity key is ECDH P-256",
+        );
+        // Verify the restored identity private key can perform ECDH after reload.
+        const publicKeyObject = await importIdentityPublicKey(identity.publicKey);
+        const shared = await crypto.subtle.deriveBits(
+          { name: "ECDH", public: publicKeyObject },
+          identity.privateKey,
+          256,
+        );
+        assert(shared.byteLength === 32, "reload-identity-usable", "reloaded identity key derives ECDH bits");
+
+        const storedDataKey = await getDataKey("workspace", ROUTE_ID, DATA_KEY_ID, KEY_VERSION);
+        assert(Boolean(storedDataKey), "reload-data-key-present", "data key persisted across page reload");
+        assert(storedDataKey.key.extractable === false, "reload-data-key-nonextractable", "reloaded data key remains nonextractable");
+        const metadata = {
+          envelopeVersion: 1,
+          schemaVersion: 1,
+          recordKind: "workspace",
+          recordId: "rec-browser-reload",
+          keyScope: "workspace",
+          workspaceId: ROUTE_ID,
+          keyVersion: KEY_VERSION,
+        };
+        const payload = await encryptRecordPayload(
+          storedDataKey.key,
+          metadata,
+          new TextEncoder().encode("browser key-store post reload"),
+        );
+        const decrypted = await decryptRecordPayload(storedDataKey.key, {
+          envelopeVersion: metadata.envelopeVersion,
+          schemaVersion: metadata.schemaVersion,
+          recordKind: metadata.recordKind,
+          recordId: metadata.recordId,
+          workspaceId: metadata.workspaceId,
+          keyScope: metadata.keyScope,
+          crypto: payload,
+          sync: { mutationId: "mut-browser-reload", localRevision: 1 },
+        });
+        assert(
+          new TextDecoder().decode(decrypted) === "browser key-store post reload",
+          "reload-data-key-usable",
+          "reloaded data key encrypts/decrypts after reload",
+        );
+
+        await clearKeyStore();
+        assert((await getIdentityKey(USER_ID)) === undefined, "signout-identity-cleared", "clearKeyStore removes identity key");
+        assert(
+          (await getDataKey("workspace", ROUTE_ID, DATA_KEY_ID, KEY_VERSION)) === undefined,
+          "signout-data-cleared",
+          "clearKeyStore removes data key",
+        );
+        await assertStorageUnchanged(beforeLocal, beforeSession, "phase2");
+        return {
+          ok: true,
+          databaseName: KEY_STORE_DB_NAME,
+          checks,
+        };
+      }
+
+      async function main() {
+        const phase = new URLSearchParams(location.search).get("phase");
+        try {
+          if (phase === "verify") {
+            const result = await phase2();
+            window.__keyStoreSelfTestResult = result;
+            document.title = "KEYSTORE_SELFTEST_PASS";
+            output.textContent = JSON.stringify(result, null, 2);
+            console.log("KEYSTORE_SELFTEST_PASS", JSON.stringify(result));
+          } else {
+            await phase1();
+          }
+        } catch (error) {
+          const result = {
+            ok: false,
+            phase: phase ?? "phase1",
+            error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+            checks,
+          };
+          window.__keyStoreSelfTestResult = result;
+          document.title = "KEYSTORE_SELFTEST_FAIL";
+          output.textContent = JSON.stringify(result, null, 2);
+          console.error("KEYSTORE_SELFTEST_FAIL", JSON.stringify(result));
+        }
+      }
+
+      main();
+    </script>
+  </body>
+</html>
