@@ -82,7 +82,28 @@ Notes:
 - Item 4 integration tests use real local Auth/PostgREST/migrations/RPCs with publishable key + user JWTs; no service-role key. `tests/item4/` creates unique synthetic users and cleans up its own temporary backup artifacts.
 - Dev-only browser checks (not part of `npm run test:run` or the production build) are documented in `browser/README.md`: PBKDF2 calibration and a real-browser IndexedDB key-store self-test.
 - Production PBKDF2 work factor selected for this deployment: **1,750,000 iterations** (target ~250 ms; bounded by `100,000..2,000,000`); each password wrap stores its exact KDF parameters, so existing wraps keep their original parameters across recalibration as long as their stored iteration counts are within `100,000..2,000,000`. PBKDF2 calibration and IndexedDB self-test reports are not committed; only the selected value is documented here (no secrets).
-- Hosted `peeacc-dev` preflight before applying `20261226013000_item4_hardening.sql`: verify zero existing `encrypted_records` with `schema_version <> 1` and zero `user_identity_keys` password wraps whose stored iterations are outside `100,000..2,000,000`; resolve any offenders rather than forcing the migration. Do not reset hosted development without explicit approval.
+- Hosted `peeacc-dev` preflight before applying `20261226013000_item4_hardening.sql` (both counts must be `0`; resolve offenders rather than forcing the migration, and do not reset hosted development without explicit approval):
+
+  ```sql
+  select count(*) as unsupported_records
+  from public.encrypted_records
+  where schema_version <> 1;
+
+  select count(*) as invalid_wraps
+  from public.user_identity_keys
+  where case
+    when jsonb_typeof(password_wrap->'kdf'->'iterations')
+         is distinct from 'number'
+      then true
+    when (password_wrap->'kdf'->>'iterations')
+         !~ '^[1-9][0-9]*$'
+      then true
+    when (password_wrap->'kdf'->>'iterations')::numeric
+         not between 100000 and 2000000
+      then true
+    else false
+  end;
+  ```
 - Hosted `peeacc-dev` migration application and hosted integration are operational handoff tasks; do not reset hosted development without explicit approval.
 
 ## Test Structure
