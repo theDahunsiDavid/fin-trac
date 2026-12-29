@@ -1,10 +1,10 @@
 # FinTrac Domain Contracts
 
 Pure, storage-independent contracts and deterministic calculations for the
-canonical peAcc domain model (Item 3). Everything in `src/domain/` is
+canonical peAcc domain model. Everything in `src/domain/` is
 side-effect free: no Dexie, Supabase, React, DOM, storage, network, backend,
 auth, crypto-algorithm, or agent code. Existing legacy backup, persistence, and
-UI code are unchanged by this item.
+UI code are unchanged.
 
 ## Module layout
 
@@ -111,6 +111,6 @@ These contracts intentionally exclude: Dexie/replica schema migration and
 outbox persistence; Supabase/auth/RLS/backend implementation; E2EE algorithms,
 key generation, distribution, rotation, and recovery; ingestion parsers and UI;
 multi-currency aggregation and rate selection; goal/budget UI; the safe-to-spend
-calculator and reserve/confidence rules (Item 9); assessment/affordability
-rules and explanations (Item 13); scheduled disbursement; and any agent or
+calculator and reserve/confidence rules; assessment/affordability
+rules and explanations; scheduled disbursement; and any agent or
 Bedrock integration.

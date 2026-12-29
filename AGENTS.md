@@ -11,7 +11,7 @@ Adhere strictly to the rules, patterns, and conventions outlined in this documen
 
 ## Accepted Architecture Transition
 
-The accepted target architecture and first-release decisions are in `logs/rethink.md`, especially §§11–12. Where the legacy rules below conflict with that document, the accepted target takes precedence. The target is peeAcc: Vercel for the existing frontend origin, Supabase for authentication and canonical encrypted backend records, Dexie as an offline replica/outbox, E2EE designed from the first backend write, and Bedrock behind a controlled agent boundary.
+The accepted target architecture and first-release decisions take precedence over the legacy rules below: peeAcc uses Vercel for the existing frontend origin, Supabase for authentication and canonical encrypted backend records, Dexie as an offline replica/outbox, E2EE designed from the first backend write, and Bedrock behind a controlled agent boundary.
 
 Until canonical migration begins, preserve the legacy `FinTracDB` version 1 schema, production origin, and `fintrac-legacy-backup` v1 input contract. The verified legacy backup/restore path must remain usable. Legacy CouchDB synchronization has been removed from the app and must not be reintroduced; it is retired, not extended.
 

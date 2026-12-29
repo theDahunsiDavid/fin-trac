@@ -1,4 +1,4 @@
-# Item 4 local integration / E2E tests
+# Local integration / E2E tests
 
 These tests are opt-in. The local harness refuses non-local URLs; the separate hosted-dev smoke
 harness is also gated and refuses non-dev/non-HTTPS URLs. Neither uses a service-role/secret key:
@@ -24,7 +24,7 @@ fixtures and revoke membership/share via the local Postgres connection (`psql` t
 ## Commands
 
 ```bash
-# Phase 4/5/6 API + security/recovery integration (backup drill skipped)
+# API + security/recovery integration (backup drill skipped)
 ITEM4_LOCAL_SUPABASE=1 npx vitest run tests/item4
 
 # Destructive local backup/restore drill (dumps and resets only local synthetic DB)
@@ -76,6 +76,7 @@ skipped in normal and local integration runs.
 - `hosted-smoke.test.ts`: opt-in hosted-dev smoke via local API handlers against hosted dev Auth/
   PostgREST/RLS/RPCs (health, identity bootstrap/restore/rewrap, device register/revoke,
   workspace/account bootstrap, encrypted record append/replay/list/decrypt, direct RLS denial).
+- `hosted-config.test.ts`: unit tests for the hosted smoke env/URL/key safety guards.
 - `phase4-identity.test.ts`: identity bootstrap/rewrap, fresh store restore by password and
   recovery key, bootstrap metadata, device registration/revocation semantics (metadata/
   session-adjacent limitation).
@@ -85,5 +86,5 @@ skipped in normal and local integration runs.
 - `phase6-security-recovery.test.ts`: two-user isolation, account-share read-only/revocation,
   fresh-device password/recovery restore, rewrap, device revoke rejection, no persisted plaintext
   key material.
-- `backup-drill.test.ts`: local logical dump of synthetic Auth users + Item 4 tables, local reset
+- `backup-drill.test.ts`: local logical dump of synthetic Auth users + backend tables, local reset
   with migrations, restore, fresh-client recovery-key decrypt with unchanged ciphertext/cursors.

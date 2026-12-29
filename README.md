@@ -22,7 +22,7 @@ A privacy-friendly, local-first personal finance tracker web app built with AI-a
 ### Prerequisites
 - Node.js (v20 or higher)
 - npm
-- For Item 4 local Supabase integration/backup-drill checks: Docker (for `npx supabase`), plus PostgreSQL client tools `psql` and `pg_dump` installed and on `PATH`.
+- For local Supabase integration/backup-drill checks: Docker (for `npx supabase`), plus PostgreSQL client tools `psql` and `pg_dump` installed and on `PATH`.
 
 ### Setup & Installation
 
@@ -174,7 +174,7 @@ On startup, FinTrac asks the browser for persistent storage (`navigator.storage.
 ### Advanced Features (In Progress)
 - **Multi-device Sync** (not implemented)
   - Legacy CouchDB synchronization has been removed from the app and must not be reintroduced
-  - A future encrypted backend sync design is outlined in `logs/rethink.md`; it is not implemented yet
+  - The repo includes an encrypted backend/E2EE foundation (native `api/` handlers, Supabase schema/RLS/RPCs, and client Web Crypto modules) for future sync, but the current UI is not wired to it yet; legacy CouchDB sync remains removed
 
 - **Enhanced UX**
   - [x] Loading states and error handling
@@ -226,9 +226,9 @@ On startup, FinTrac asks the browser for persistent storage (`navigator.storage.
 ### Directory Structure
 ```bash
 fin-trac/
-├── api/                     # Item 4 native Vercel Functions (health, identity-keys, devices, bootstrap, workspaces, records) + _lib helpers
-├── supabase/                # Item 4 migrations, local config, and pgTAP tests
-├── tests/item4/             # Opt-in local Supabase integration/E2E tests + README
+├── api/                     # Native Vercel Functions (health, identity-keys, devices, bootstrap, workspaces, records) + _lib helpers
+├── supabase/                # Backend migrations, local config, and pgTAP tests
+├── tests/item4/             # Opt-in Supabase integration/E2E tests + README
 ├── browser/                 # Dev-only calibration and real-browser key-store self-test pages
 ├── src/
 │   ├── components/          # Reusable UI components (Button, Card, Header, Modal, etc.)
@@ -243,7 +243,7 @@ fin-trac/
 │   │       └── hooks/      # Dashboard data processing hooks
 │   ├── services/           # External services and utilities
 │   │   ├── backup/        # Legacy backup export/restore format and service
-│   │   ├── crypto/        # Item 4 Web Crypto E2EE primitives and key store
+│   │   ├── crypto/        # Web Crypto E2EE primitives and key store
 │   │   ├── db/            # Dexie database configuration, schema, and legacy category defaults
 │   │   ├── repos/         # Data access repositories (CRUD operations)
 │   │   └── utils/         # Utility functions (currency, date, UUID, validation, persistent storage)
@@ -274,7 +274,7 @@ fin-trac/
 FinTrac prioritizes local data storage and offline functionality:
 - The current UI stores all user data on the device in IndexedDB
 - Manual legacy backup export/restore is the only way data moves out of the browser for the current UI
-- The current UI requires no backend, account, or external service; the Item 4 backend/E2EE foundation exists for future sync but is not wired in
+- The current UI requires no backend, account, or external service; the backend/E2EE foundation exists for future sync but is not wired into the UI
 - Privacy-by-design architecture
 
 ### Data Flow Architecture
@@ -284,7 +284,7 @@ UI Components → Custom Hooks → Repository Layer → Dexie.js → IndexedDB
                          Legacy Backup Export / Restore (manual JSON file)
 ```
 
-**Item 4 target flow (foundation only; not wired to production UI):**
+**Encrypted backend target flow (foundation only; not wired to production UI):**
 ```
 UI (future) → Hooks → Repositories (future) → Dexie replica/outbox (future)
                          → native api/ functions → Supabase Postgres (RLS + RPCs)
@@ -299,8 +299,8 @@ UI (future) → Hooks → Repositories (future) → Dexie replica/outbox (future
 
 ### System Boundaries
 - **Current UI:** frontend-only and offline-capable; the existing app runs without a network or environment variables and stores legacy data in IndexedDB via Dexie
-- **Item 4 backend foundation:** native Vercel Functions under `api/` + Supabase migrations with RLS/RPCs are present for future sync, but are not wired into the production UI
-- **Local-first storage:** existing `FinTracDB` v1 via Dexie; Item 4 uses a separate encrypted/key-material foundation and does not change `FinTracDB`
+- **Backend/E2EE foundation:** native Vercel Functions under `api/` + Supabase migrations with RLS/RPCs are present for future sync, but are not wired into the production UI
+- **Local-first storage:** existing `FinTracDB` v1 via Dexie; the encrypted backend/key-material foundation is separate and does not change `FinTracDB`
 - **Manual data portability:** legacy backup export and fresh empty-database restore remain unchanged
 - **No service-role/secret key in normal operations:** app/API runtime uses publishable key + caller JWT/RLS only
 
@@ -375,18 +375,18 @@ describe('TransactionForm', () => {
 
 <br>
 
-### Item 4 Backend Foundation (Not Yet Wired to UI)
+### Encrypted Backend & E2EE Foundation (Not Yet Wired to UI)
 
-Item 4 adds an accepted backend/E2EE foundation alongside the existing offline app. The current production UI still uses the legacy `FinTracDB` v1 / `fintrac-legacy-backup` v1 path unchanged; backend sync is **not** wired into the UI yet.
+This repo includes an encrypted backend/E2EE foundation alongside the existing offline app. The current production UI still uses the legacy `FinTracDB` v1 / `fintrac-legacy-backup` v1 path unchanged; backend sync is **not** wired into the UI yet.
 
 - **Backend/API**: native Vercel Functions under `api/` (`health`, `identity-keys`, `devices`, `bootstrap`, `workspaces`, `records`) using standard Web `Request`/`Response`, `@supabase/supabase-js`, the publishable key, the caller's user JWT, and RLS/RPCs.
-- **Database**: versioned Supabase migrations under `supabase/migrations/` (`item4_tables`, `item4_access`, `item4_hardening`) with RLS, least-privilege grants, write/read RPCs, and pgTAP tests under `supabase/tests/`.
+- **Database**: versioned Supabase migrations under `supabase/migrations/` for metadata tables, least-privilege RLS/grants and write/read RPCs, plus the additive contract-hardening migration, with pgTAP tests under `supabase/tests/`.
 - **E2EE**: pure Web Crypto modules under `src/services/crypto/` and shared contracts in `src/domain/keyMaterial.ts`: AES-256-GCM encrypted records, ECDH P-256 identity keys, PBKDF2 password wrap, recovery-key wrap, ECDH+HKDF owner data-key wraps, and a separate `fintrac-key-material` IndexedDB key store (never `FinTracDB`, local/session storage, or logs).
 - **Credentials**: normal operations use the publishable key + user JWT only; never use a service-role/secret key in app or API runtime. Never commit real values.
 - **Work factor**: production PBKDF2 target ~250 ms; chosen production value for this deployment is **1,750,000 iterations** (within the enforced `100,000..2,000,000` range). Each password wrap stores its exact KDF parameters, so existing wraps keep their original parameters across recalibration as long as their stored iteration counts are within `100,000..2,000,000`; the recovery key remains required if the password is lost.
-- **Limitations**: password rewrap does not rotate the identity key or data keys; losing both password and recovery key is unrecoverable by design. Device revocation is metadata/session-adjacent foundation only (does not revoke Supabase sessions or key material; a valid session can register a replacement device). Account-share read access exists in the RLS/RPC foundation (for fixture/test scenarios), but Item 4 has no sharing/invitation endpoints, member key distribution, or key rotation. There is no backup HTTP endpoint; backup/restore is an operational procedure (see `logs/item4-platform-setup.md`).
-- **Companion runbook**: `logs/item4-platform-setup.md` covers Supabase/Vercel setup, local startup, Auth settings, and backup operation. Local test commands are in `TESTING.md` and `tests/item4/README.md`; dev-only browser calibration/self-test pages are in `browser/README.md`.
-- **Safety**: legacy backup format, `FinTracDB` v1, production UI, `.ua`, and deploy configuration were not changed by Item 4. Do not apply the hardening migration to hosted `peeacc-dev` by resetting it; use the reviewed migration path.
+- **Limitations**: password rewrap does not rotate the identity key or data keys; losing both password and recovery key is unrecoverable by design. Device revocation is metadata/session-adjacent foundation only (does not revoke Supabase sessions or key material; a valid session can register a replacement device). Account-share read access exists in the RLS/RPC foundation (for fixture/test scenarios), but there are no sharing/invitation endpoints, member key distribution, or key rotation yet. There is no backup HTTP endpoint; backup/restore is an operational procedure.
+- **Setup/tests**: use a Supabase project with email/password Auth and a publishable key. Local test commands, local Supabase startup, hosted-dev smoke instructions, backup preflight checks, and the local backup/restore drill are in `TESTING.md` and `tests/item4/README.md`; dev-only browser calibration/self-test pages are in `browser/README.md`.
+- **Safety**: the legacy backup format, `FinTracDB` v1, production UI, `.ua`, and deploy configuration are unchanged. Apply new migrations additively through the reviewed migration path and never reset hosted development to apply a migration.
 
 <br>
 
@@ -435,7 +435,7 @@ The app is deployed to Vercel (free tier) as a static site and auto-deploys from
 
 ### Environment Configuration
 - **Current production UI:** no environment variables required; it runs fully offline/local on IndexedDB.
-- **Item 4 backend/dev integration variables** (placeholders only in `.env.example`; never commit real values):
+- **Backend/dev integration variables** (placeholders only in `.env.example`; never commit real values):
   - browser/future UI: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`
   - server functions: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (publishable key + caller JWT only; no service-role/secret key in normal operations)
 - Legacy CouchDB sync has been removed; obsolete sync/CouchDB environment variables should be removed from deployment settings.
