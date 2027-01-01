@@ -96,6 +96,14 @@ describeHosted("Item 4 hosted-dev smoke (publishable key + synthetic user JWT on
     expect(typeof userId).toBe("string");
     if (!userId) throw new Error("hosted smoke user missing");
 
+    const token2 = await signInSyntheticUser(config, config.email2, config.password2);
+    const authUser2 = await authClient.auth.getUser(token2);
+    expect(authUser2.error).toBeNull();
+    const userId2 = authUser2.data.user?.id;
+    expect(typeof userId2).toBe("string");
+    if (!userId2) throw new Error("second hosted smoke user missing");
+    expect(userId2).not.toBe(userId);
+
     const health = await callHandler(healthHandler, { path: "/api/health" });
     expect(health.status).toBe(200);
     expect(health.body).toEqual({ ok: true });
@@ -316,8 +324,18 @@ describeHosted("Item 4 hosted-dev smoke (publishable key + synthetic user JWT on
       body: accountRecordBody,
     });
     expect(appendAccount.status).toBe(201);
-    expect((appendAccount.body as AckResponse).ack.serverCursor).toBe("1");
+    const accountAck = (appendAccount.body as AckResponse).ack;
+    expect(accountAck.serverCursor).toBe("1");
     expect(accountRecordBody).not.toHaveProperty("workspaceId");
+    const replayAccount = await callHandler(recordsHandler, {
+      method: "POST",
+      path: "/api/records",
+      token,
+      deviceId: device1,
+      body: accountRecordBody,
+    });
+    expect(replayAccount.status).toBe(200);
+    expect((replayAccount.body as AckResponse).ack).toEqual(accountAck);
 
     const listWorkspace = await callHandler(recordsHandler, {
       path: `/api/records?scope=workspace&scopeId=${workspaceId}`,
@@ -367,6 +385,130 @@ describeHosted("Item 4 hosted-dev smoke (publishable key + synthetic user JWT on
       new TextDecoder().decode(await decryptRecordPayload(unwrappedAccountKey, accountList.records[0])),
     ).toBe(plaintextAccount);
 
+    // Changed payload under the same mutation ID conflicts.
+    const conflictWorkspaceBody = {
+      ...workspaceRecordBody,
+      crypto: await encryptRecordPayload(
+        workspaceDataKey.key,
+        workspaceMeta,
+        new TextEncoder().encode("hosted synthetic changed payload"),
+      ),
+    };
+    const conflictResponse = await callHandler(recordsHandler, {
+      method: "POST",
+      path: "/api/records",
+      token,
+      deviceId: device1,
+      body: conflictWorkspaceBody,
+    });
+    expect(conflictResponse.status).toBe(409);
+    expect(conflictResponse.body).toEqual({ error: { code: "conflict" } });
+
+    // Concurrent identical submissions converge to one row and one ack.
+    const concDupMeta = { ...workspaceMeta, recordId: `hosted-smoke-rec-dup-${suffix}` };
+    const concDupBody = {
+      ...workspaceRecordBody,
+      recordId: concDupMeta.recordId,
+      crypto: await encryptRecordPayload(
+        workspaceDataKey.key,
+        concDupMeta,
+        new TextEncoder().encode(`hosted synthetic concurrent duplicate ${suffix}`),
+      ),
+      sync: { mutationId: `hosted-smoke-mut-dup-${suffix}`, localRevision: 1 },
+    };
+    const concDupResponses = await Promise.all(
+      Array.from({ length: 4 }, () => callHandler(recordsHandler, {
+        method: "POST",
+        path: "/api/records",
+        token,
+        deviceId: device1,
+        body: concDupBody,
+      })),
+    );
+    expect(concDupResponses.filter((response) => response.status === 201)).toHaveLength(1);
+    expect(concDupResponses.filter((response) => response.status === 200)).toHaveLength(3);
+    const concDupAck = (concDupResponses[0]?.body as AckResponse).ack;
+    for (const response of concDupResponses) {
+      expect((response.body as AckResponse).ack).toEqual(concDupAck);
+    }
+    expect(concDupAck.serverCursor).toBe("2");
+
+    // Concurrent distinct submissions receive unique ordered cursors.
+    const concDistinctRecords = [0, 1, 2].map((index) => ({
+      meta: { ...workspaceMeta, recordId: `hosted-smoke-rec-conc-${suffix}-${index}` },
+      mutationId: `hosted-smoke-mut-conc-${suffix}-${index}`,
+      plaintext: `hosted synthetic concurrent ${index} ${suffix}`,
+    }));
+    const concDistinctBodies = await Promise.all(concDistinctRecords.map(async (entry) => ({
+      ...workspaceRecordBody,
+      recordId: entry.meta.recordId,
+      crypto: await encryptRecordPayload(
+        workspaceDataKey.key,
+        entry.meta,
+        new TextEncoder().encode(entry.plaintext),
+      ),
+      sync: { mutationId: entry.mutationId, localRevision: 1 },
+    })));
+    const concDistinctResponses = await Promise.all(concDistinctBodies.map((body) => callHandler(recordsHandler, {
+      method: "POST",
+      path: "/api/records",
+      token,
+      deviceId: device1,
+      body,
+    })));
+    expect(concDistinctResponses.every((response) => response.status === 201)).toBe(true);
+    const concDistinctCursors = concDistinctResponses
+      .map((response) => (response.body as AckResponse).ack.serverCursor)
+      .sort((a, b) => Number(a) - Number(b));
+    expect(concDistinctCursors).toEqual(["3", "4", "5"]);
+
+    // Multi-page pagination has no skips or duplicates.
+    const expectedWorkspaceIds = [
+      workspaceMeta.recordId,
+      concDupMeta.recordId,
+      ...concDistinctRecords.map((entry) => entry.meta.recordId),
+    ];
+    const page1Response = await callHandler(recordsHandler, {
+      path: `/api/records?scope=workspace&scopeId=${workspaceId}&limit=2`,
+      token,
+      deviceId: device1,
+    });
+    expect(page1Response.status).toBe(200);
+    const page1 = page1Response.body as ListResponse;
+    expect(page1.records).toHaveLength(2);
+    expect(page1.records.map((record) => record.recordId)).toEqual([
+      workspaceMeta.recordId,
+      concDupMeta.recordId,
+    ]);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextCursor).toBe("2");
+
+    const page2Response = await callHandler(recordsHandler, {
+      path: `/api/records?scope=workspace&scopeId=${workspaceId}&limit=2&cursor=${page1.nextCursor}`,
+      token,
+      deviceId: device1,
+    });
+    expect(page2Response.status).toBe(200);
+    const page2 = page2Response.body as ListResponse;
+    expect(page2.records).toHaveLength(2);
+    expect(page2.hasMore).toBe(true);
+    expect(page2.nextCursor).toBe("4");
+
+    const page3Response = await callHandler(recordsHandler, {
+      path: `/api/records?scope=workspace&scopeId=${workspaceId}&limit=2&cursor=${page2.nextCursor}`,
+      token,
+      deviceId: device1,
+    });
+    expect(page3Response.status).toBe(200);
+    const page3 = page3Response.body as ListResponse;
+    expect(page3.records).toHaveLength(1);
+    expect(page3.hasMore).toBe(false);
+    expect(page3.nextCursor).toBeNull();
+
+    const scannedWorkspace = [...page1.records, ...page2.records, ...page3.records];
+    expect(scannedWorkspace.map((record) => record.ack?.serverCursor)).toEqual(["1", "2", "3", "4", "5"]);
+    expect(new Set(scannedWorkspace.map((record) => record.recordId))).toEqual(new Set(expectedWorkspaceIds));
+
     const directClient = createUserClient(config, token);
     const directRead = await directClient.from("workspaces").select("id").eq("id", workspaceId);
     expect(directRead.error).toBeNull();
@@ -391,6 +533,86 @@ describeHosted("Item 4 hosted-dev smoke (publishable key + synthetic user JWT on
       server_cursor: 999999,
     });
     expect(directInsert.error?.code).toBe("42501");
+
+    // Second synthetic user cannot see or write the first user's data.
+    const deviceB = `hosted-smoke-user2-dev-${suffix}`;
+    const registerBDevice = await callHandler(devicesHandler, {
+      method: "POST",
+      path: "/api/devices",
+      token: token2,
+      body: { deviceId: deviceB },
+    });
+    expect(registerBDevice.status).toBe(201);
+    const bootstrapBResponse = await callHandler(bootstrapHandler, {
+      path: "/api/bootstrap",
+      token: token2,
+      deviceId: deviceB,
+    });
+    expect(bootstrapBResponse.status).toBe(200);
+    const bootstrapB = bootstrapBResponse.body as BootstrapResponse;
+    expect(bootstrapB.device.deviceId).toBe(deviceB);
+    expect(bootstrapB.workspaces.some((row) => row.workspaceId === workspaceId)).toBe(false);
+    expect(bootstrapB.accounts.some((row) => row.accountId === accountId)).toBe(false);
+    expect(bootstrapB.dataKeys.some((row) => row.dataKeyId === workspaceKeyId || row.dataKeyId === accountKeyId)).toBe(false);
+    expect(bootstrapB.wrappedDataKeys.some((row) => row.dataKeyId === workspaceKeyId || row.dataKeyId === accountKeyId)).toBe(false);
+
+    const bListWorkspace = await callHandler(recordsHandler, {
+      path: `/api/records?scope=workspace&scopeId=${workspaceId}`,
+      token: token2,
+      deviceId: deviceB,
+    });
+    expect(bListWorkspace.status).toBe(404);
+    expect(bListWorkspace.body).toEqual({ error: { code: "not-found" } });
+    const bListAccount = await callHandler(recordsHandler, {
+      path: `/api/records?scope=account&scopeId=${accountId}`,
+      token: token2,
+      deviceId: deviceB,
+    });
+    expect(bListAccount.status).toBe(404);
+    const bAppendWorkspace = await callHandler(recordsHandler, {
+      method: "POST",
+      path: "/api/records",
+      token: token2,
+      deviceId: deviceB,
+      body: {
+        ...workspaceRecordBody,
+        recordId: `hosted-smoke-rec-user2-${suffix}`,
+        sync: { mutationId: `hosted-smoke-mut-user2-${suffix}`, localRevision: 1 },
+      },
+    });
+    expect(bAppendWorkspace.status).toBe(404);
+    const bAppendAccount = await callHandler(recordsHandler, {
+      method: "POST",
+      path: "/api/records",
+      token: token2,
+      deviceId: deviceB,
+      body: {
+        ...accountRecordBody,
+        recordId: `hosted-smoke-rec-user2-a-${suffix}`,
+        sync: { mutationId: `hosted-smoke-mut-user2-a-${suffix}`, localRevision: 1 },
+      },
+    });
+    expect(bAppendAccount.status).toBe(404);
+
+    const directClientB = createUserClient(config, token2);
+    const bWorkspaces = await directClientB.from("workspaces").select("id").eq("id", workspaceId);
+    expect(bWorkspaces.error).toBeNull();
+    expect(bWorkspaces.data ?? []).toEqual([]);
+    const bAccounts = await directClientB.from("financial_accounts").select("id").eq("id", accountId);
+    expect(bAccounts.error).toBeNull();
+    expect(bAccounts.data ?? []).toEqual([]);
+    const bRecords = await directClientB.from("encrypted_records").select("record_id").eq("scope_id", workspaceId);
+    expect(bRecords.error).toBeNull();
+    expect(bRecords.data ?? []).toEqual([]);
+    const bDataKeys = await directClientB.from("data_keys").select("id").eq("workspace_id", workspaceId);
+    expect(bDataKeys.error).toBeNull();
+    expect(bDataKeys.data ?? []).toEqual([]);
+    const bWraps = await directClientB.from("wrapped_data_keys").select("data_key_id").eq("data_key_id", workspaceKeyId);
+    expect(bWraps.error).toBeNull();
+    expect(bWraps.data ?? []).toEqual([]);
+    const bIdentityKeys = await directClientB.from("user_identity_keys").select("user_id").eq("user_id", userId);
+    expect(bIdentityKeys.error).toBeNull();
+    expect(bIdentityKeys.data ?? []).toEqual([]);
 
     const newPassword = `Hosted-Smoke-New-${suffix}-Aa1!`;
     const newPasswordWrap = await rewrapPasswordWrapFromPassword({
@@ -438,6 +660,74 @@ describeHosted("Item 4 hosted-dev smoke (publishable key + synthetic user JWT on
     );
     expect(restoredRecoveryAfterRewrap.extractable).toBe(false);
 
+    // Fresh hosted session + new device can recover with password and independently with recovery key.
+    const freshToken = await signInSyntheticUser(config, config.email, config.password);
+    const device3 = `hosted-smoke-dev3-${suffix}`;
+    const registerDevice3 = await callHandler(devicesHandler, {
+      method: "POST",
+      path: "/api/devices",
+      token: freshToken,
+      body: { deviceId: device3 },
+    });
+    expect(registerDevice3.status).toBe(201);
+    const freshIdentityResponse = await callHandler(identityKeysHandler, {
+      path: "/api/identity-keys",
+      token: freshToken,
+      deviceId: device3,
+    });
+    expect(freshIdentityResponse.status).toBe(200);
+    const freshIdentityBody = freshIdentityResponse.body as IdentityResponse;
+    expect(freshIdentityBody.identityPublicKey).toBe(identityBody.identityPublicKey);
+    expect(freshIdentityBody.revision).toBe(identityAfterBody.revision);
+    expect(freshIdentityBody.passwordWrap).toEqual(identityAfterBody.passwordWrap);
+    expect(freshIdentityBody.recoveryWrap).toEqual(identityAfterBody.recoveryWrap);
+
+    const freshPasswordKey = await restoreIdentityPrivateKeyWithPassword(
+      freshIdentityBody.passwordWrap,
+      newPassword,
+      { userId, keyVersion: 1 },
+    );
+    expect(freshPasswordKey.extractable).toBe(false);
+    const freshRecoveryKey = await restoreIdentityPrivateKeyWithRecovery(
+      freshIdentityBody.recoveryWrap,
+      recoveryKeyEncoded,
+      { userId, keyVersion: 1 },
+    );
+    expect(freshRecoveryKey.extractable).toBe(false);
+
+    const freshBootstrapResponse = await callHandler(bootstrapHandler, {
+      path: "/api/bootstrap",
+      token: freshToken,
+      deviceId: device3,
+    });
+    expect(freshBootstrapResponse.status).toBe(200);
+    const freshBootstrap = freshBootstrapResponse.body as BootstrapResponse;
+    const freshWorkspaceWrap = freshBootstrap.wrappedDataKeys.find((row) => row.dataKeyId === workspaceKeyId);
+    expect(freshWorkspaceWrap).toBeDefined();
+    const freshListResponse = await callHandler(recordsHandler, {
+      path: `/api/records?scope=workspace&scopeId=${workspaceId}&limit=50`,
+      token: freshToken,
+      deviceId: device3,
+    });
+    expect(freshListResponse.status).toBe(200);
+    const freshWorkspaceRecord = (freshListResponse.body as ListResponse).records.find(
+      (record) => record.recordId === workspaceMeta.recordId,
+    );
+    expect(freshWorkspaceRecord).toBeDefined();
+
+    for (const privateKey of [freshPasswordKey, freshRecoveryKey]) {
+      const dataKey = await unwrapDataKeyForOwner(freshWorkspaceWrap!.wrap, privateKey, {
+        recipientUserId: userId,
+        dataKeyId: workspaceKeyId,
+        keyVersion: 1,
+        scope: "workspace",
+        routeId: workspaceId,
+      });
+      expect(
+        new TextDecoder().decode(await decryptRecordPayload(dataKey, freshWorkspaceRecord)),
+      ).toBe(plaintextWorkspace);
+    }
+
     const revokedDevice2 = await callHandler(devicesHandler, {
       method: "DELETE",
       path: `/api/devices?deviceId=${device2}`,
@@ -459,7 +749,14 @@ describeHosted("Item 4 hosted-dev smoke (publishable key + synthetic user JWT on
     });
     expect(revokedHeaderIdentity.status).toBe(403);
     expect(revokedHeaderIdentity.body).toEqual({ error: { code: "inactive-device" } });
+    const revokedHeaderRecords = await callHandler(recordsHandler, {
+      path: `/api/records?scope=workspace&scopeId=${workspaceId}`,
+      token,
+      deviceId: device2,
+    });
+    expect(revokedHeaderRecords.status).toBe(403);
+    expect(revokedHeaderRecords.body).toEqual({ error: { code: "inactive-device" } });
 
     for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled();
-  }, 120000);
+  }, 180000);
 });

@@ -42,9 +42,9 @@ it afterward.
 ## Hosted-development smoke (publishable key + synthetic JWT only)
 
 After the hardening migration is applied to hosted **`peeacc-dev`** (and preflight counts are
-zero), create a **fresh synthetic confirmed user** in the hosted dev dashboard for each smoke run
-(Authentication → Users → Add user, synthetic email, auto-confirm, synthetic password). The smoke
-bootstraps a one-time identity for that user, so a user that already has an identity row cannot be
+zero), create **two fresh synthetic confirmed users** in the hosted dev dashboard for each smoke
+run (Authentication → Users → Add user, synthetic emails, auto-confirm, synthetic passwords). The
+smoke bootstraps a one-time identity for user 1, so users that already have identity rows cannot be
 reused.
 
 ```bash
@@ -52,15 +52,20 @@ cd /home/dre/Documents/fin-trac
 export ITEM4_HOSTED_PROJECT_REF="<peeacc-dev-project-ref>"
 export SUPABASE_URL="https://${ITEM4_HOSTED_PROJECT_REF}.supabase.co"
 export SUPABASE_PUBLISHABLE_KEY="sb_publishable_..."
-export ITEM4_HOSTED_EMAIL="<fresh synthetic confirmed user email>"
-printf "Synthetic user password: "
+export ITEM4_HOSTED_EMAIL="<fresh synthetic confirmed user 1 email>"
+export ITEM4_HOSTED_EMAIL_2="<fresh synthetic confirmed user 2 email>"
+printf "Synthetic user 1 password: "
 read -rs ITEM4_HOSTED_PASSWORD
 echo
-export ITEM4_HOSTED_PASSWORD
+printf "Synthetic user 2 password: "
+read -rs ITEM4_HOSTED_PASSWORD_2
+echo
+export ITEM4_HOSTED_PASSWORD ITEM4_HOSTED_PASSWORD_2
 
 ITEM4_HOSTED_DEV=1 npx vitest run tests/item4/hosted-smoke.test.ts
 
-unset ITEM4_HOSTED_PASSWORD ITEM4_HOSTED_EMAIL SUPABASE_URL SUPABASE_PUBLISHABLE_KEY ITEM4_HOSTED_PROJECT_REF
+unset ITEM4_HOSTED_PASSWORD ITEM4_HOSTED_PASSWORD_2 ITEM4_HOSTED_EMAIL ITEM4_HOSTED_EMAIL_2 \
+  SUPABASE_URL SUPABASE_PUBLISHABLE_KEY ITEM4_HOSTED_PROJECT_REF ITEM4_HOSTED_DEV
 ```
 
 The smoke invokes the repo's native API handlers in Node against the hosted dev Supabase URL
@@ -75,7 +80,9 @@ skipped in normal and local integration runs.
 
 - `hosted-smoke.test.ts`: opt-in hosted-dev smoke via local API handlers against hosted dev Auth/
   PostgREST/RLS/RPCs (health, identity bootstrap/restore/rewrap, device register/revoke,
-  workspace/account bootstrap, encrypted record append/replay/list/decrypt, direct RLS denial).
+  workspace/account bootstrap, encrypted record append/replay/conflict, concurrent duplicate and
+  distinct writes with ordered cursors, multi-page pagination, fresh-session/new-device recovery by
+  password and recovery key, second-user cross-user API/direct-RLS denial, direct RLS denial).
 - `hosted-config.test.ts`: unit tests for the hosted smoke env/URL/key safety guards.
 - `phase4-identity.test.ts`: identity bootstrap/rewrap, fresh store restore by password and
   recovery key, bootstrap metadata, device registration/revocation semantics (metadata/
