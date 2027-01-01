@@ -14,6 +14,8 @@ export interface HostedDevConfig extends LocalConfig {
   projectRef: string;
   email: string;
   password: string;
+  email2: string;
+  password2: string;
 }
 
 export interface SyntheticUser {
@@ -85,9 +87,11 @@ export function getHostedDevConfig(): HostedDevConfig {
   }
   const email = process.env.ITEM4_HOSTED_EMAIL;
   const password = process.env.ITEM4_HOSTED_PASSWORD;
-  if (!email || !password) {
+  const email2 = process.env.ITEM4_HOSTED_EMAIL_2;
+  const password2 = process.env.ITEM4_HOSTED_PASSWORD_2;
+  if (!email || !password || !email2 || !password2) {
     throw new Error(
-      "Set ITEM4_HOSTED_EMAIL and ITEM4_HOSTED_PASSWORD for a confirmed synthetic hosted-dev user.",
+      "Set ITEM4_HOSTED_EMAIL, ITEM4_HOSTED_PASSWORD, ITEM4_HOSTED_EMAIL_2, and ITEM4_HOSTED_PASSWORD_2 for two confirmed synthetic hosted-dev users.",
     );
   }
   return {
@@ -96,6 +100,8 @@ export function getHostedDevConfig(): HostedDevConfig {
     projectRef,
     email,
     password,
+    email2,
+    password2,
   };
 }
 

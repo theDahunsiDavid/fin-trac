@@ -9,6 +9,8 @@ const ENV_KEYS = [
   "SUPABASE_PUBLISHABLE_KEY",
   "ITEM4_HOSTED_EMAIL",
   "ITEM4_HOSTED_PASSWORD",
+  "ITEM4_HOSTED_EMAIL_2",
+  "ITEM4_HOSTED_PASSWORD_2",
 ] as const;
 
 const originalEnv = Object.fromEntries(
@@ -31,6 +33,8 @@ function setValidHostedEnv(overrides: Partial<Record<(typeof ENV_KEYS)[number], 
     SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test-key",
     ITEM4_HOSTED_EMAIL: "item4-synthetic@example.test",
     ITEM4_HOSTED_PASSWORD: "synthetic-password",
+    ITEM4_HOSTED_EMAIL_2: "item4-synthetic-2@example.test",
+    ITEM4_HOSTED_PASSWORD_2: "synthetic-password-2",
     ...overrides,
   };
   for (const key of ENV_KEYS) process.env[key] = values[key];
@@ -49,6 +53,8 @@ describe("hosted-dev smoke config guards", () => {
       publishableKey: "sb_publishable_test-key",
       email: "item4-synthetic@example.test",
       password: "synthetic-password",
+      email2: "item4-synthetic-2@example.test",
+      password2: "synthetic-password-2",
     });
   });
 
@@ -87,5 +93,13 @@ describe("hosted-dev smoke config guards", () => {
     setValidHostedEnv();
     delete process.env.ITEM4_HOSTED_PASSWORD;
     expect(() => getHostedDevConfig()).toThrow(/ITEM4_HOSTED_PASSWORD/);
+
+    setValidHostedEnv();
+    delete process.env.ITEM4_HOSTED_EMAIL_2;
+    expect(() => getHostedDevConfig()).toThrow(/ITEM4_HOSTED_EMAIL_2/);
+
+    setValidHostedEnv();
+    delete process.env.ITEM4_HOSTED_PASSWORD_2;
+    expect(() => getHostedDevConfig()).toThrow(/ITEM4_HOSTED_PASSWORD_2/);
   });
 });
