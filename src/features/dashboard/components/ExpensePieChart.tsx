@@ -2,9 +2,11 @@ import React, { useMemo } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import type { Transaction } from "../../transactions/types";
 import { LEGACY_CATEGORIES } from "../../../services/db/legacyCategories";
+import { CURRENCY_MASK } from "../../../services/utils/amountMask";
 
 interface ExpensePieChartProps {
   transactions: Transaction[];
+  hidden?: boolean;
 }
 
 const COLORS = [
@@ -20,6 +22,7 @@ const VALID_CATEGORIES = LEGACY_CATEGORIES.map(({ name }) => name);
 
 export const ExpensePieChart: React.FC<ExpensePieChartProps> = ({
   transactions,
+  hidden = false,
 }) => {
   const data = useMemo(() => {
     const expenses = transactions.filter(
@@ -77,10 +80,12 @@ export const ExpensePieChart: React.FC<ExpensePieChartProps> = ({
             fontSize: 12,
           }}
           formatter={(value: number) =>
-            new Intl.NumberFormat("en-NG", {
-              style: "currency",
-              currency: "NGN",
-            }).format(value)
+            hidden
+              ? CURRENCY_MASK
+              : new Intl.NumberFormat("en-NG", {
+                  style: "currency",
+                  currency: "NGN",
+                }).format(value)
           }
         />
       </PieChart>
