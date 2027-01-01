@@ -12,10 +12,12 @@ import {
 import type { Transaction } from "../../transactions/types";
 import { plotWidth, tooltipPlacement, TAP_TOLERANCE_PX } from "../utils";
 import type { TooltipBox } from "../utils";
+import { CURRENCY_MASK } from "../../../services/utils/amountMask";
 
 interface DashboardChartProps {
   transactions: Transaction[];
   balance: number;
+  hidden?: boolean;
 }
 
 /**
@@ -43,6 +45,7 @@ interface BalanceTooltipProps {
   /** Sticky touch guard: while a drag/scroll gesture is (or was) active,
    *  Recharts' touch-activated tooltip stays hidden. See scroll-fix.md. */
   suppressed?: boolean;
+  hidden?: boolean;
 }
 
 const TOOLTIP_GAP = 10;
@@ -52,6 +55,7 @@ const BalanceTooltip: React.FC<BalanceTooltipProps> = ({
   payload,
   coordinate,
   suppressed,
+  hidden = false,
 }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<TooltipBox | null>(null);
@@ -135,7 +139,7 @@ const BalanceTooltip: React.FC<BalanceTooltipProps> = ({
         Transaction {index + 1}
       </p>
       <p className="text-sm text-gray-700">
-        Balance: ₦{amount.toLocaleString()}
+        Balance: {hidden ? CURRENCY_MASK : `₦${amount.toLocaleString()}`}
       </p>
       {description && (
         <p className="max-w-[240px] text-xs text-gray-500">{description}</p>
@@ -194,6 +198,7 @@ const formatAxisTick = (value: number): string => {
 export const DashboardChart: React.FC<DashboardChartProps> = ({
   transactions,
   balance,
+  hidden = false,
 }) => {
   // Chart data - running balance over time, memoized for performance
   const data = useMemo(() => {
@@ -333,7 +338,7 @@ export const DashboardChart: React.FC<DashboardChartProps> = ({
           <LineChart className="axis-chart" data={data}>
             <YAxis
               domain={domain}
-              tickFormatter={formatAxisTick}
+              tickFormatter={hidden ? () => CURRENCY_MASK : formatAxisTick}
               tick={{ fontSize: 12 }}
               width={60}
               axisLine={false}
@@ -374,7 +379,9 @@ export const DashboardChart: React.FC<DashboardChartProps> = ({
               can't cut it off near the newest points. The suppressed prop
               hides it during (and after) a drag/scroll until the next tap. */}
           <Tooltip
-            content={<BalanceTooltip suppressed={tooltipSuppressed} />}
+            content={
+              <BalanceTooltip suppressed={tooltipSuppressed} hidden={hidden} />
+            }
             portal={document.body}
           />
           <Line
