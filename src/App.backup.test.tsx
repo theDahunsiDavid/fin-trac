@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import React from "react";
 import App from "./App";
 import { createLegacyBackup } from "./services/backup/legacyBackupFormat";
+import { PRIVACY_MODE_STORAGE_KEY } from "./hooks/usePrivacyMode";
 import {
   legacyCategories,
   legacyTransactions,
@@ -28,6 +29,20 @@ vi.mock("./components", () => ({
     <div>{children}</div>
   ),
   DateRangeSelector: () => <div data-testid="date-range" />,
+  PrivacyToggleButton: ({
+    hidden,
+    onToggle,
+  }: {
+    hidden: boolean;
+    onToggle: () => void;
+  }) => (
+    <button
+      type="button"
+      aria-label={hidden ? "Show amounts" : "Hide amounts"}
+      aria-pressed={hidden}
+      onClick={onToggle}
+    />
+  ),
 }));
 
 vi.mock("./features/transactions/hooks/useTransactions", () => ({
@@ -162,5 +177,26 @@ describe("App backup wiring", () => {
       screen.getByText(/Restored/i, { selector: "p" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
+  });
+
+  it("toggles the global privacy mask from the utility row", async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: "Hide amounts" }));
+
+    expect(
+      screen.getByRole("button", { name: "Show amounts" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(localStorage.getItem(PRIVACY_MODE_STORAGE_KEY)).toBe("hidden");
+
+    await user.click(screen.getByRole("button", { name: "Show amounts" }));
+
+    expect(
+      screen.getByRole("button", { name: "Hide amounts" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(localStorage.getItem(PRIVACY_MODE_STORAGE_KEY)).toBe("visible");
+    localStorage.clear();
   });
 });
