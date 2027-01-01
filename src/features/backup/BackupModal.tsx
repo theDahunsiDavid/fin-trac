@@ -12,12 +12,15 @@ import {
   getBackupOverview,
   restoreBackup,
 } from "../../services/backup/LegacyBackupService";
+import { MASK } from "../../services/utils/amountMask";
 
 interface BackupModalProps {
   isOpen: boolean;
   onClose: () => void;
   /** Called after a successful restore commits, to refresh app data. */
   onRestored?: () => Promise<void> | void;
+  /** Hide monetary totals while the global privacy mask is active. */
+  hidden?: boolean;
 }
 
 interface RestorePreview {
@@ -47,7 +50,13 @@ function errorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-function SummaryDetails({ summary }: { summary: BackupSummary }) {
+function SummaryDetails({
+  summary,
+  hidden = false,
+}: {
+  summary: BackupSummary;
+  hidden?: boolean;
+}) {
   return (
     <div className="space-y-1 text-sm text-gray-700">
       <p>
@@ -67,12 +76,14 @@ function SummaryDetails({ summary }: { summary: BackupSummary }) {
             >
               <span className="font-medium font-mono">{group.currency}</span>
               <span className="block font-mono text-gray-700">
-                Credit: {formatAmount(group.currency, group.creditTotal)} (
-                {group.creditCount})
+                Credit:{" "}
+                {hidden ? MASK : formatAmount(group.currency, group.creditTotal)}{" "}
+                ({group.creditCount})
               </span>
               <span className="block font-mono text-gray-700">
-                Debit: {formatAmount(group.currency, group.debitTotal)} (
-                {group.debitCount})
+                Debit:{" "}
+                {hidden ? MASK : formatAmount(group.currency, group.debitTotal)}{" "}
+                ({group.debitCount})
               </span>
             </li>
           ))}
@@ -82,7 +93,12 @@ function SummaryDetails({ summary }: { summary: BackupSummary }) {
   );
 }
 
-export function BackupModal({ isOpen, onClose, onRestored }: BackupModalProps) {
+export function BackupModal({
+  isOpen,
+  onClose,
+  onRestored,
+  hidden = false,
+}: BackupModalProps) {
   const fileInputId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -313,7 +329,7 @@ export function BackupModal({ isOpen, onClose, onRestored }: BackupModalProps) {
               <p className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">
                 Current database
               </p>
-              <SummaryDetails summary={overview} />
+              <SummaryDetails summary={overview} hidden={hidden} />
             </div>
           )}
 
@@ -345,7 +361,7 @@ export function BackupModal({ isOpen, onClose, onRestored }: BackupModalProps) {
                 Exported at{" "}
                 <span className="font-mono">{exportResult.exportedAt}</span>
               </p>
-              <SummaryDetails summary={exportResult.summary} />
+              <SummaryDetails summary={exportResult.summary} hidden={hidden} />
               <p className="text-xs text-emerald-800">
                 Reminder: this file is not encrypted.
               </p>
@@ -430,7 +446,7 @@ export function BackupModal({ isOpen, onClose, onRestored }: BackupModalProps) {
                 </p>
               </div>
 
-              <SummaryDetails summary={preview.summary} />
+              <SummaryDetails summary={preview.summary} hidden={hidden} />
 
               <div className="flex items-start gap-2">
                 <input

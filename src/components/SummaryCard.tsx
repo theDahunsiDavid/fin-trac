@@ -1,5 +1,6 @@
 import React from "react";
 import { Card } from "./Card";
+import { CURRENCY_MASK, PERCENT_MASK } from "../services/utils/amountMask";
 
 interface SummaryCardProps {
   title: string;
@@ -7,6 +8,7 @@ interface SummaryCardProps {
   description: string;
   variant?: "positive" | "negative" | "neutral";
   format?: "currency" | "percentage";
+  hidden?: boolean;
 }
 
 /**
@@ -44,11 +46,13 @@ export const SummaryCard: React.FC<SummaryCardProps> = ({
   description,
   variant = "neutral",
   format = "currency",
+  hidden = false,
 }) => {
   const formatValue = (amount: number) => {
     if (format === "percentage") {
-      return `${amount.toFixed(1)}%`;
+      return hidden ? PERCENT_MASK : `${amount.toFixed(1)}%`;
     }
+    if (hidden) return CURRENCY_MASK;
     return new Intl.NumberFormat("en-NG", {
       style: "currency",
       currency: "NGN",

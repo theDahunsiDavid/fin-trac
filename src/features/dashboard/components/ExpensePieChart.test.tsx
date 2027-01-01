@@ -2,7 +2,10 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import React from "react";
 import { ExpensePieChart } from "./ExpensePieChart";
+import { CURRENCY_MASK } from "../../../services/utils/amountMask";
 import type { Transaction } from "../../transactions/types";
+
+const tooltipCapture: { formatter?: (value: number) => string } = {};
 
 // Minimal recharts stand-ins so the sliced data can be asserted in jsdom
 // without canvas/ResizeObserver.
@@ -21,7 +24,10 @@ vi.mock("recharts", () => ({
     </ul>
   ),
   Cell: () => null,
-  Tooltip: () => null,
+  Tooltip: (props: { formatter?: (value: number) => string }) => {
+    tooltipCapture.formatter = props.formatter;
+    return null;
+  },
 }));
 
 const makeTransaction = (
@@ -59,5 +65,16 @@ describe("ExpensePieChart", () => {
     expect(screen.getByText("Hygiene:100")).toBeInTheDocument();
     expect(screen.queryByText(/Shopping/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Food/)).not.toBeInTheDocument();
+  });
+
+  it("masks tooltip amounts when hidden", () => {
+    render(
+      <ExpensePieChart
+        transactions={[makeTransaction({ category: "Food", amount: 250 })]}
+        hidden
+      />,
+    );
+
+    expect(tooltipCapture.formatter?.(250)).toBe(CURRENCY_MASK);
   });
 });

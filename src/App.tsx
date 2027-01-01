@@ -8,12 +8,15 @@ import {
   SummaryCard,
   ChartCard,
   DateRangeSelector,
+  PrivacyToggleButton,
 } from "./components";
 
 import { BackupButton, BackupModal } from "./features/backup";
 import { useTransactions } from "./features/transactions/hooks/useTransactions";
 import type { Transaction } from "./features/transactions/types";
 import { useDateRangeFilter } from "./hooks/useDateRangeFilter";
+import { usePrivacyMode } from "./hooks/usePrivacyMode";
+import { CURRENCY_MASK, PERCENT_MASK } from "./services/utils/amountMask";
 import { Toaster } from "sonner";
 import { scheduleDebitToast } from "./features/transactions/utils";
 
@@ -50,6 +53,7 @@ function App() {
   const [debitFlight, setDebitFlight] = useState<DebitFlightPayload | null>(
     null,
   );
+  const { amountsHidden, toggleAmountsHidden } = usePrivacyMode();
 
   // Single source of truth for transaction data
   const {
@@ -91,6 +95,17 @@ function App() {
 
   const savingsRate =
     totalIncome > 0 ? ((totalIncome - totalExpenses) / totalIncome) * 100 : 0;
+
+  const currencyText = (amount: number) =>
+    amountsHidden
+      ? CURRENCY_MASK
+      : new Intl.NumberFormat("en-NG", {
+          style: "currency",
+          currency: "NGN",
+        }).format(amount);
+
+  const percentText = (percent: number) =>
+    amountsHidden ? PERCENT_MASK : `${percent.toFixed(1)}%`;
 
   const handleInflowClick = () => {
     setTransactionType("credit");
@@ -137,7 +152,7 @@ function App() {
       {debitFlight && (
         <FlyingBanknote
           origin={debitFlight.origin}
-          amount={debitFlight.amount}
+          amount={amountsHidden ? CURRENCY_MASK : debitFlight.amount}
           onComplete={() => setDebitFlight(null)}
         />
       )}
@@ -158,8 +173,12 @@ function App() {
                 customRange={customRange}
                 onCustomRangeChange={setCustomRange}
               />
-              <div className="flex-shrink-0">
+              <div className="ml-auto flex shrink-0 items-center gap-2">
                 <BackupButton onBackupClick={handleBackupModalOpen} />
+                <PrivacyToggleButton
+                  hidden={amountsHidden}
+                  onToggle={toggleAmountsHidden}
+                />
               </div>
             </div>
 
@@ -170,10 +189,11 @@ function App() {
                   value={balance}
                   description={
                     balance >= 0
-                      ? `You have ${new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(balance)} available`
-                      : `You have a deficit of ${new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(Math.abs(balance))}`
+                      ? `You have ${currencyText(balance)} available`
+                      : `You have a deficit of ${currencyText(Math.abs(balance))}`
                   }
                   variant={balance >= 0 ? "positive" : "negative"}
+                  hidden={amountsHidden}
                 />
               </div>
 
@@ -181,8 +201,9 @@ function App() {
                 <SummaryCard
                   title="Total Expenses"
                   value={totalExpenses}
-                  description={`You've spent ${new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(totalExpenses)} so far`}
+                  description={`You've spent ${currencyText(totalExpenses)} so far`}
                   variant="neutral"
+                  hidden={amountsHidden}
                 />
               </div>
 
@@ -190,8 +211,9 @@ function App() {
                 <SummaryCard
                   title="Total Income"
                   value={totalIncome}
-                  description={`You've earned ${new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN" }).format(totalIncome)} total`}
+                  description={`You've earned ${currencyText(totalIncome)} total`}
                   variant="positive"
+                  hidden={amountsHidden}
                 />
               </div>
 
@@ -201,9 +223,9 @@ function App() {
                   value={savingsRate}
                   description={
                     savingsRate > 0
-                      ? `You're saving ${savingsRate.toFixed(1)}% of your income`
+                      ? `You're saving ${percentText(savingsRate)} of your income`
                       : savingsRate < 0
-                        ? `You're overspending by ${Math.abs(savingsRate).toFixed(1)}%`
+                        ? `You're overspending by ${percentText(Math.abs(savingsRate))}`
                         : totalIncome === 0
                           ? "Add income to track savings rate"
                           : "Breaking even on spending"
@@ -216,6 +238,7 @@ function App() {
                         : "neutral"
                   }
                   format="percentage"
+                  hidden={amountsHidden}
                 />
               </div>
             </div>
@@ -228,10 +251,14 @@ function App() {
                 <DashboardChart
                   transactions={filteredTransactions}
                   balance={balance}
+                  hidden={amountsHidden}
                 />
               </ChartCard>
               <ChartCard title="Expense Breakdown" className="lg:w-1/2">
-                <ExpensePieChart transactions={filteredTransactions} />
+                <ExpensePieChart
+                  transactions={filteredTransactions}
+                  hidden={amountsHidden}
+                />
               </ChartCard>
             </div>
           </section>
@@ -254,6 +281,7 @@ function App() {
         <BackupModal
           isOpen={isBackupModalOpen}
           onClose={handleBackupModalClose}
+          hidden={amountsHidden}
           onRestored={async () => {
             await refreshTransactions();
           }}
